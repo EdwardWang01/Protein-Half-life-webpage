@@ -1,8 +1,9 @@
 # Built database. Rebuild with pipeline/load_li2021.py; published via GitHub Releases.
 *.db
 
-# Source supplementary tables (see pipeline/ for where to download them)
-*.xlsx
+# Source supplementary tables live in pipeline/source/ and ARE tracked.
+# Stray spreadsheets elsewhere are not.
+/*.xlsx
 
 # Python
 __pycache__/
