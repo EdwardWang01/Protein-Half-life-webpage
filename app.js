@@ -106,6 +106,7 @@
   }
   function passesRow(r) {
     if (f.noIso && r.iso) return false;
+    if (goSet && !goSet.has(r.base)) return false;
     if (f.mode === 'wide' && r.nsl < f.minShort) return false;
     if (tokens.length) {
       const g = r.gene.toLowerCase(), a = r.acc.toLowerCase();
@@ -386,6 +387,23 @@
     sel.value = goTerm;
   }
 
+  function fillModeSelect() {
+    // Only cell lines that are switched on are offered, so the curve control and the
+    // cell-line buttons can never disagree about what exists.
+    const sel = $('#lsmode');
+    if (lsMode !== 'lines' && lsMode !== 'combined' && !f.lines[LINES.indexOf(lsMode)]) lsMode = 'lines';
+    const on = LINES.filter((n, i) => f.lines[i]);
+    sel.replaceChildren();
+    const add = (value, text) => { const o = h('option', '', text); o.value = value; sel.append(o); };
+    add('lines', on.length > 1 ? `Separate curve per cell line (${on.length})` : `${on[0]} only`);
+    if (on.length > 1) {
+      add('combined', 'Combined — one point per protein');
+      for (const n of on) add(n, `${n} only`);
+    }
+    sel.value = lsMode === 'lines' || sel.querySelector(`option[value="${lsMode}"]`) ? lsMode : 'lines';
+    lsMode = sel.value;
+  }
+
   function lsSeries() {
     const out = [];
     if (lsMode === 'combined') {
@@ -401,6 +419,7 @@
     } else {
       LINES.forEach((n, i) => {
         if (!f.lines[i]) return;
+        if (lsMode !== 'lines' && lsMode !== n) return;   // a single cell line was chosen
         const pts = [];
         for (const r of ROWS) {
           if (f.noIso && r.iso) continue;
@@ -495,7 +514,7 @@
 
     // Gene-ontology members, drawn under the red search markers. Many points at once, so these
     // are small and translucent: the shape of where the set sits on the curve is the signal.
-    const goVals = [];
+    const goVals = [], marks = [];
     if (goSet) {
       const rugY = H - mg.b;
       for (const s of series) {
@@ -508,6 +527,7 @@
           // ranking is the thing worth seeing, and ticks read even where the curves crowd.
           svgEl('line', { x1: px, x2: px, y1: rugY, y2: rugY + 7, class: 'gorug' }, svg);
           svgEl('circle', { cx: px, cy: y(p.hl), r: 3.5, class: 'godot' }, svg);
+          marks.push({ px, py: y(p.hl), p, s, rank: k + 1, total: n });
         });
       }
     }
@@ -517,6 +537,7 @@
     for (const ht of hits) {
       svgEl('line', { x1: x(ht.pctX), x2: x(ht.pctX), y1: y(ht.p.hl), y2: H - mg.b, class: 'hitline' }, svg);
       svgEl('circle', { cx: x(ht.pctX), cy: y(ht.p.hl), r: 5, class: 'hitdot' }, svg);
+      marks.push({ px: x(ht.pctX), py: y(ht.p.hl), p: ht.p, s: ht.s, rank: ht.rank, total: ht.total });
     }
     const perProtein = new Map();
     for (const ht of hits) if (!perProtein.has(ht.p.acc)) perProtein.set(ht.p.acc, ht);
@@ -548,6 +569,45 @@
         }, svg);
         t.textContent = L.text;
       }
+    }
+
+    // Hover readout for every marked point: which protein, which cell line, where it sits.
+    // Only marked points respond; hit-testing 1,900 unmarked points would be noise.
+    if (marks.length) {
+      const tip = h('div', 'tip'); tip.hidden = true; box.append(tip);
+      const halo = svgEl('circle', { r: 8, class: 'markhalo', visibility: 'hidden' }, svg);
+      const area = svgEl('rect', { x: mg.l - 12, y: mg.t, width: pw + 24, height: ph + 12, fill: 'transparent' }, svg);
+      const hide = () => { tip.hidden = true; halo.setAttribute('visibility', 'hidden'); };
+      const show = m => {
+        halo.setAttribute('cx', m.px); halo.setAttribute('cy', m.py);
+        halo.setAttribute('visibility', 'visible');
+        tip.replaceChildren();
+        tip.append(h('div', 't', m.p.gene || m.p.acc));
+        const line = h('div', 'r');
+        if (m.s.name) {
+          line.style.setProperty('--c', `var(--c-${m.s.name})`);
+          line.append(h('i'), h('b', '', fmtHl(m.p.hl) + ' h'), h('span', '', m.s.name));
+        } else {
+          line.append(h('b', '', fmtHl(m.p.hl) + ' h'), h('span', '', `median of ${m.p.n} cell ${m.p.n === 1 ? 'line' : 'lines'}`));
+        }
+        tip.append(line);
+        tip.append(h('div', 'sub', `${m.p.acc} · shorter-lived than ${Math.round(100 - (m.rank / m.total) * 100)}% of ${m.s.name || 'plotted'} proteins`));
+        tip.hidden = false;
+        const w = tip.offsetWidth || 200, ht_ = tip.offsetHeight || 60;
+        tip.style.left = Math.max(0, Math.min(m.px + 14, W - w)) + 'px';
+        tip.style.top = Math.max(0, m.py - ht_ - 12) + 'px';
+      };
+      area.addEventListener('pointermove', e => {
+        const b = svg.getBoundingClientRect();
+        const mx = e.clientX - b.left, my = e.clientY - b.top;
+        let best = null, bd = 15 * 15;
+        for (const m of marks) {
+          const dx = m.px - mx, dy = m.py - my, d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; best = m; }
+        }
+        if (best) show(best); else hide();
+      });
+      area.addEventListener('pointerleave', hide);
     }
 
     // Legend
@@ -779,6 +839,7 @@
     $('#st-short').textContent = nf(ROWS.filter(r => r.nsl > 0).length);
 
     syncControls();
+    fillModeSelect();
     $('#q').addEventListener('input', debounce(e => {
       f.q = e.target.value; tokens = f.q.toLowerCase().split(/[\s,;]+/).filter(Boolean); update();
     }, 150));
@@ -788,24 +849,23 @@
     document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
       const i = +c.dataset.line;
       if (f.lines[i] && f.lines.filter(Boolean).length === 1) return; // keep at least one cell line on
-      f.lines[i] = !f.lines[i]; c.setAttribute('aria-pressed', String(f.lines[i])); update();
+      f.lines[i] = !f.lines[i]; c.setAttribute('aria-pressed', String(f.lines[i]));
+      fillModeSelect(); update();
     }));
     $('#status').addEventListener('change', e => { f.status = e.target.value; update(); });
     $('#hlmin').addEventListener('input', e => { f.hlMin = numOrNull(e.target.value); update(); });
     $('#hlmax').addEventListener('input', e => { f.hlMax = numOrNull(e.target.value); update(); });
     $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
-    $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); renderLandscape(); });
-    document.querySelectorAll('input[name="lsmode"]').forEach(r => r.addEventListener('change', () => {
-      if (r.checked) { lsMode = r.value; renderLandscape(); }
-    }));
+    $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); update(); });
+    $('#lsmode').addEventListener('change', e => { lsMode = e.target.value; renderLandscape(); });
     document.querySelectorAll('input[name="lsscale"]').forEach(r => r.addEventListener('change', () => {
       if (r.checked) { lsScale = r.value; renderLandscape(); }
     }));
     $('#reset').addEventListener('click', () => {
       f = defaults(); tokens = []; defaultSort(); setGoTerm('');
       if (goData) $('#goterm').value = '';
-      syncControls(); update(); $('#copystatus').textContent = '';
+      syncControls(); fillModeSelect(); update(); $('#copystatus').textContent = '';
     });
     $('#copy').addEventListener('click', copyTable);
 
