@@ -174,6 +174,18 @@ Raw mass spectrometry data: ProteomeXchange
 If this site or its curation was useful, link to it alongside the citation
 above.
 
+## Licence
+
+Two different things live in this repository, under two different terms.
+
+**The code is MIT licensed** — `LICENSE` covers the schema, the loader, the
+validation script, the exporter and the website itself. Reuse it freely.
+
+**The data is not ours to license.** The measurements, and the supplementary
+tables in `pipeline/source/`, are the work of Li et al. and belong to them and
+their publisher. GitHub will label this repository "MIT" because that is what
+the licence file says; that label applies to the code only.
+
 ### Reuse of the source tables
 
 The PMC record for the paper
