@@ -1,0 +1,198 @@
+# Protein half-life explorer
+
+A searchable, filterable web view of proteome-wide protein half-life data, with
+the curation pipeline that produces it.
+
+**Live site: https://edwardwang01.github.io/Protein-Half-life-webpage/**
+
+This is the first dataset of a planned unified protein half-life resource.
+Published half-life measurements are scattered across individual papers and
+their supplementary tables, in different units, from different methods, with
+different definitions of what a "half-life" even means. The aim is to bring them
+together without flattening those differences away.
+
+Right now it holds one study. The schema was built for many.
+
+## The data
+
+Li et al. 2021 (*Molecular Cell*), a cycloheximide-chase experiment in four
+human cell lines: **U2OS**, **HEK293T**, **HCT116** and **RPE1**.
+
+Cells were treated with cycloheximide, which stops new protein being made.
+Existing protein was then tracked for 8 hours by TMTpro 16-plex mass
+spectrometry, and half-lives were fitted to the decline.
+
+| | |
+|---|---|
+| Protein entries quantified | 11,747 (11,148 by canonical UniProt accession) |
+| Measurements (protein × cell line) | 36,021 |
+| Fitted half-lives | 6,418 |
+| Short-lived entries (≤ 8 h) | 1,017 (1,004 canonical) |
+| Short-lived in all four lines | 90 |
+| Half-life range | 0.2 – 34 h |
+
+### Three things to understand before using these numbers
+
+**"No half-life fitted" does not mean "stable".** A protein can be detected with
+no half-life reported — because it lost under 15% of its signal in 8 hours,
+because the curve fitted poorly (R² ≤ 0.8), or because it was excluded as an
+extracellular matrix protein. These rows carry the status
+`quantified_no_half_life`, deliberately distinct from both a missing value and a
+long half-life. TP53 in HEK293T is the worked example: clearly detected, clearly
+stabilised, no half-life.
+
+**Values above 8 hours are extrapolated.** The experiment stops at 8 hours, so a
+reported half-life of 17 h comes from fitting a partial decline. The authors
+flag these as less reliable.
+
+**These are not steady-state half-lives.** Cycloheximide arrests translation,
+which is itself a perturbation. An apparent half-life under translational arrest
+is not the same quantity as turnover measured by pulsed SILAC in growing cells.
+This is exactly why the schema never averages across studies.
+
+### Isoforms
+
+Accessions such as `P01106-2` are specific isoforms, and the paper shows isoforms
+can differ in stability — in HEK293T, ZNF451 is 26.9 h for the canonical entry
+and 1.1 h for isoform 4. They are kept as separate entries. 5,060 measurements
+use isoform-style accessions, and in 423 cases a canonical entry and an isoform
+of the same protein are both quantified in the same cell line. The site has a
+"Hide isoform entries" filter; the database flags these rows.
+
+## Repository layout
+
+```
+index.html              the page
+style.css
+app.js                  filtering, sorting, histogram, decay curves
+data/
+  measurements.csv      36,021 rows, one per protein × cell line
+  timecourses.json      16 time-course values per measurement, lazily loaded
+pipeline/
+  schema.sql            SQLite schema
+  load_li2021.py        supplementary tables  ->  SQLite
+  validate_li2021.py    30 checks against values stated in the paper
+  export_web.py         SQLite  ->  the two files in data/
+  source/
+    NIHMS1747401-supplement-Table_S1.xlsx
+    NIHMS1747401-supplement-Table_S2.xlsx
+    SOURCE.md           provenance, checksums, sheet layout
+```
+
+The website is static — no backend, no build step. Everything happens in the
+visitor's browser.
+
+`halflife.db` is **not** tracked. It is derived, 31 MB, and rebuilt in full on
+every run, which would bloat the repository's history for no gain.
+
+## Rebuilding from source
+
+Requires Python 3 with `pandas`, `numpy` and `openpyxl`.
+
+```bash
+pip install pandas numpy openpyxl
+```
+
+From the repository root:
+
+```
+# 1. Load the supplementary tables into SQLite
+python pipeline/load_li2021.py pipeline/schema.sql pipeline/source/NIHMS1747401-supplement-Table_S1.xlsx pipeline/source/NIHMS1747401-supplement-Table_S2.xlsx halflife.db
+
+# 2. Check the result against the paper
+python pipeline/validate_li2021.py halflife.db
+
+# 3. Regenerate the files the website loads
+python pipeline/export_web.py halflife.db data
+```
+
+Each command is a single line, so it works in bash and PowerShell alike.
+
+Step 1 prints row counts, step 2 prints `30/30 checks passed`, and step 3
+reproduces `data/measurements.csv` and `data/timecourses.json` byte for byte.
+
+On Windows, git may then report `data/measurements.csv` as modified. That is
+`core.autocrlf` rewriting line endings in the working copy, not a change in
+content — `git diff` will show no differences.
+
+To view the site locally, serve the folder over HTTP — opening `index.html`
+directly will not work, because the browser blocks `fetch` on `file://` URLs:
+
+```bash
+python -m http.server 8000
+```
+
+Then open <http://localhost:8000>.
+
+## How the data is curated
+
+The design rules, in order of how much they matter:
+
+**Studies are never averaged together.** Every value stays tied to its study,
+its sample (cell line or tissue) and its method. Different methods measure
+different things and often correlate poorly; merging them would destroy the
+information needed to judge a number.
+
+**Values are stored as published.** Nothing is re-fitted or adjusted. Accessions
+are kept exactly as the paper reported them, with a canonical base accession
+stored alongside so studies can be joined later.
+
+**Column headers are checked, not assumed.** The loader stops with an error if a
+sheet does not have the expected columns, rather than silently reading the wrong
+one — the failure mode for this kind of project is plausible-looking wrong
+numbers, not crashes.
+
+**Nothing is silently fixed.** Anything unexpected is written to a `load_issue`
+table. The current load records 446 issues: 423 cases of a canonical entry and
+an isoform sharing a base accession, and 23 proteins with a blank gene symbol.
+
+### Validation
+
+`validate_li2021.py` checks the loaded data against facts stated in the paper's
+own text, not against itself. It verifies row counts per sheet, the short-lived
+counts per cell line (403, 415, 508, 464), the total of 1,790 short-lived events
+after the authors' ECM exclusions, internal consistency of the short-lived
+definition, and individual values quoted in the paper — Geminin at 3–4 h,
+PRELID3B at ~0.3 h, ATRX at 2.1 h in U2OS, GMDS at 0.9 h in HCT116, and TP53's
+stabilisation in HEK293T.
+
+It also re-fits all 4,667 linear-model half-lives from the stored time courses
+and compares them with the published values. Median relative error: 0.44%.
+
+## Citation
+
+The measurements are the authors' work. **Cite the paper**, not this repository:
+
+> Li J, Cai Z, Vaites LP, Shen N, Mitchell DC, Huttlin EL, Paulo JA, Harry BL,
+> Gygi SP. Proteome-wide mapping of short-lived proteins in human cells.
+> *Molecular Cell* 81(22):4722–4735.e5 (2021).
+> https://doi.org/10.1016/j.molcel.2021.09.015
+
+Raw mass spectrometry data: ProteomeXchange
+[PXD024513](https://proteomecentral.proteomexchange.org/dataset/PXD024513).
+
+If this site or its curation was useful, link to it alongside the citation
+above.
+
+### Reuse of the source tables
+
+The PMC record for the paper
+([PMC8892350](https://pmc.ncbi.nlm.nih.gov/articles/PMC8892350/)) carries the NIH
+Public Access author-manuscript banner and states no open-access licence. The
+supplementary tables are reproduced here with attribution so the work can be
+reproduced; see `pipeline/source/SOURCE.md`. Check the publisher's terms before
+redistributing them further.
+
+## Known limitations
+
+- **One study.** Comparisons across methods and cell types are not yet possible.
+- **Accessions are from a February 2020 UniProt release**, as used by the
+  authors. Some may since have been merged or retired; they have not been
+  remapped to a current release.
+- **"Signal left at 8 h"** for entries with no fitted half-life is computed from
+  Table S1 and lacks the authors' normalisation to long-lived proteins, so it is
+  approximate.
+- **The page has been tested in Chrome only**, at desktop width and in dark
+  mode. The phone layout has been measured but not viewed.
+- **No download button.** The page offers "Copy table" for the current
+  selection; the full dataset is `data/measurements.csv`.
