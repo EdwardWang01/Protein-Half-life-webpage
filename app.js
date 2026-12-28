@@ -1,0 +1,567 @@
+'use strict';
+/* Protein half-life explorer. Data: data/measurements.csv (one row per protein x cell line) and
+   data/timecourses.json (16 values per measurement). All text from data goes in through textContent. */
+(() => {
+  const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1'];
+  const TP = [0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 8]; // hours for each of the 16 channels
+  const TIMES = [0, 1, 2, 4, 6, 8];
+  const CUTOFF = 8;
+  const DEFAULT_SELECTION = 'P04637'; // TP53: shows short-lived, stabilised and undetected cases at once
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const svgEl = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const h = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  };
+  const fmtHl = v => (v < 1 ? v.toFixed(2) : v.toFixed(1));
+  const pct = v => Math.round(v * 100) + '%';
+  const nf = n => n.toLocaleString('en-US');
+  const median = a => { const s = a.slice().sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+
+  // ---------- state ----------
+  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], status: 'short', hlMin: null, hlMax: null, minShort: 0, noIso: false });
+  let f = defaults();
+  let sort = { key: 'minhl', dir: 1 };
+  let page = 0, pageSize = 50;
+  let selected = DEFAULT_SELECTION;
+  let tokens = [];
+
+  let ROWS = [], byAcc = new Map(), byBase = new Map(), tc = null;
+  let view = [], matched = [];
+
+  // ---------- load ----------
+  async function load() {
+    const grid = $('#grid');
+    grid.replaceChildren();
+    const msg = h('caption', 'empty', 'Loading 36,021 measurements…');
+    grid.append(msg);
+    try {
+      const res = await fetch('data/measurements.csv');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      parse(await res.text());
+    } catch (e) {
+      msg.textContent = 'The data could not be loaded (' + e.message + '). Reload the page to try again.';
+      return;
+    }
+    init();
+    fetch('data/timecourses.json').then(r => r.json()).then(arr => {
+      tc = new Map();
+      for (const rec of arr) tc.set(rec[0], rec.slice(1));
+      renderDetail();
+    }).catch(() => { $('#curves').textContent = 'Decay curves could not be loaded.'; });
+  }
+
+  function parse(text) {
+    const lines = text.split('\n');
+    lines.shift();
+    for (const ln of lines) {
+      if (!ln) continue;
+      const p = ln.split(',');
+      const m = {
+        id: +p[0], gene: p[1], acc: p[2], line: LINES.indexOf(p[3]),
+        hl: p[4] === '' ? null : +p[4], r2: p[5] === '' ? null : +p[5], model: p[6],
+        sl: p[7] === '1', npep: p[8] === '' ? null : +p[8], rem8: p[9] === '' ? null : +p[9],
+      };
+      let r = byAcc.get(m.acc);
+      if (!r) {
+        const base = m.acc.replace(/-\d+$/, '');
+        r = { acc: m.acc, base, gene: m.gene, iso: base !== m.acc, cells: [null, null, null, null], nsl: 0 };
+        byAcc.set(m.acc, r);
+        if (!byBase.has(base)) byBase.set(base, []);
+        byBase.get(base).push(m.acc);
+      }
+      if (!r.gene && m.gene) r.gene = m.gene;
+      r.cells[m.line] = m;
+      if (m.sl) r.nsl++;
+    }
+    ROWS = Array.from(byAcc.values());
+  }
+
+  // ---------- filtering and sorting ----------
+  function passesMeas(m) {
+    if (!f.lines[m.line]) return false;
+    if (f.status === 'short' && !m.sl) return false;
+    if (f.status === 'reported' && m.hl === null) return false;
+    if (f.status === 'nohl' && m.hl !== null) return false;
+    if (f.hlMin !== null && (m.hl === null || m.hl < f.hlMin)) return false;
+    if (f.hlMax !== null && (m.hl === null || m.hl > f.hlMax)) return false;
+    return true;
+  }
+  function passesRow(r) {
+    if (f.noIso && r.iso) return false;
+    if (f.mode === 'wide' && r.nsl < f.minShort) return false;
+    if (tokens.length) {
+      const g = r.gene.toLowerCase(), a = r.acc.toLowerCase();
+      if (!tokens.some(t => g.startsWith(t) || a.startsWith(t))) return false;
+    }
+    return true;
+  }
+  function minHl(r) {
+    let best = null;
+    for (let i = 0; i < 4; i++) {
+      const m = r.cells[i];
+      if (f.lines[i] && m && m.hl !== null && (best === null || m.hl < best)) best = m.hl;
+    }
+    return best;
+  }
+  function sortValue(item, key) {
+    if (f.mode === 'wide') {
+      switch (key) {
+        case 'gene': return item.gene ? item.gene.toLowerCase() : null;
+        case 'acc': return item.acc;
+        case 'minhl': return minHl(item);
+        case 'nsl': return item.nsl;
+        default: { const m = item.cells[+key]; return m ? m.hl : null; }
+      }
+    }
+    switch (key) {
+      case 'gene': return item.gene ? item.gene.toLowerCase() : null;
+      case 'acc': return item.acc;
+      case 'line': return item.line;
+      case 'model': return item.model || null;
+      default: return item[key];
+    }
+  }
+  function compute() {
+    view = []; matched = [];
+    for (const r of ROWS) {
+      if (!passesRow(r)) continue;
+      if (f.mode === 'wide') {
+        let any = false;
+        for (let i = 0; i < 4; i++) {
+          const m = r.cells[i];
+          if (m && passesMeas(m)) { any = true; matched.push(m); }
+        }
+        if (any) view.push(r);
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const m = r.cells[i];
+          if (m && passesMeas(m)) { view.push(m); matched.push(m); }
+        }
+      }
+    }
+    const dir = sort.dir;
+    view.sort((a, b) => {
+      const x = sortValue(a, sort.key), y = sortValue(b, sort.key);
+      if (x === null && y === null) return a.acc < b.acc ? -1 : 1;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      if (x < y) return -dir;
+      if (x > y) return dir;
+      return a.acc < b.acc ? -1 : 1;
+    });
+  }
+
+  // ---------- table ----------
+  function hlNode(m) {
+    if (!m) { const s = h('span', 'absent', '·'); s.title = 'Not detected in this cell line'; return s; }
+    if (m.hl === null) { const s = h('span', 'none', 'none'); s.title = 'Detected, no half-life fitted'; return s; }
+    const s = h('span', 'hl' + (m.sl ? ' sl' : ''));
+    s.append(h('i', 'dot ' + (m.sl ? 'filled' : 'ring')), document.createTextNode(fmtHl(m.hl)));
+    s.title = m.sl ? 'Short-lived (8 h or less)' : 'Half-life above 8 h, extrapolated beyond the measured window';
+    return s;
+  }
+  function columns() {
+    if (f.mode === 'wide') {
+      const cols = [{ key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }];
+      LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
+      cols.push({ key: 'minhl', label: 'Shortest', num: true });
+      cols.push({ key: 'nsl', label: 'Short-lived', num: true });
+      return cols;
+    }
+    return [
+      { key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }, { key: 'line', label: 'Cell line' },
+      { key: 'hl', label: 'Half-life (h)', num: true }, { key: 'rem8', label: 'Signal left at 8 h', num: true },
+      { key: 'r2', label: 'R²', num: true }, { key: 'model', label: 'Fit' }, { key: 'npep', label: 'Peptides', num: true },
+    ];
+  }
+  function geneCell(item) {
+    const td = h('td', 'gene');
+    td.append(document.createTextNode(item.gene || 'unnamed'));
+    if (!item.gene) td.classList.add('muted');
+    const base = item.acc.replace(/-\d+$/, '');
+    if (base !== item.acc) { const t = h('span', 'iso', 'isoform ' + item.acc.split('-')[1]); t.title = 'Reported as a specific isoform'; td.append(t); }
+    return td;
+  }
+  function renderGrid() {
+    const grid = $('#grid');
+    grid.replaceChildren();
+    const cols = columns();
+    const thead = h('thead'), trh = h('tr');
+    for (const c of cols) {
+      const th = h('th', c.num ? 'num' : '');
+      th.scope = 'col';
+      if (sort.key === c.key) th.setAttribute('aria-sort', sort.dir === 1 ? 'ascending' : 'descending');
+      const b = h('button', 'sortbtn');
+      b.type = 'button';
+      if (c.line !== undefined) { const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${LINES[c.line]})`); b.append(sw); }
+      b.append(document.createTextNode(c.label + (c.unit || '')));
+      const arr = h('span', 'arr', sort.key === c.key && sort.dir === -1 ? '▼' : '▲');
+      b.append(arr);
+      b.addEventListener('click', () => {
+        if (sort.key === c.key) sort.dir = -sort.dir; else { sort.key = c.key; sort.dir = 1; }
+        page = 0; update(false);
+      });
+      th.append(b); trh.append(th);
+    }
+    thead.append(trh); grid.append(thead);
+
+    const body = h('tbody');
+    const slice = view.slice(page * pageSize, (page + 1) * pageSize);
+    if (!slice.length) {
+      const tr = h('tr'), td = h('td', 'empty', 'No entries match these filters. Try widening the half-life range, turning on more cell lines, or changing “Show”.');
+      td.colSpan = cols.length; tr.append(td); body.append(tr);
+    }
+    for (const item of slice) {
+      const tr = h('tr');
+      tr.tabIndex = 0;
+      const acc = item.acc;
+      tr.dataset.acc = acc;
+      tr.setAttribute('aria-selected', String(acc === selected));
+      tr.append(geneCell(item));
+      tr.append(h('td', 'acc', acc));
+      if (f.mode === 'wide') {
+        for (let i = 0; i < 4; i++) {
+          if (!f.lines[i]) continue;
+          const m = item.cells[i];
+          const td = h('td', 'num' + (m && !passesMeas(m) ? ' dim' : ''));
+          td.append(hlNode(m)); tr.append(td);
+        }
+        const mh = minHl(item);
+        tr.append(h('td', 'num', mh === null ? '' : fmtHl(mh)));
+        tr.append(h('td', 'num', item.nsl + ' of 4'));
+      } else {
+        const td = h('td'); const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${LINES[item.line]})`);
+        td.append(sw, document.createTextNode(LINES[item.line])); tr.append(td);
+        const t1 = h('td', 'num'); t1.append(hlNode(item)); tr.append(t1);
+        tr.append(h('td', 'num', item.rem8 === null ? '' : pct(item.rem8)));
+        tr.append(h('td', 'num', item.r2 === null ? '' : item.r2.toFixed(2)));
+        tr.append(h('td', '', item.model || ''));
+        tr.append(h('td', 'num', item.npep === null ? '' : String(item.npep)));
+      }
+      tr.addEventListener('click', () => choose(acc, true));
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(acc, true); } });
+      body.append(tr);
+    }
+    grid.append(body);
+  }
+  function renderPager() {
+    const p = $('#pager');
+    p.replaceChildren();
+    const total = view.length, pages = Math.max(1, Math.ceil(total / pageSize));
+    page = Math.min(page, pages - 1);
+    const from = total ? page * pageSize + 1 : 0, to = Math.min(total, (page + 1) * pageSize);
+    p.append(h('span', '', `${nf(from)}–${nf(to)} of ${nf(total)}`));
+    const prev = h('button', 'btn', 'Previous'); prev.type = 'button'; prev.disabled = page === 0;
+    prev.addEventListener('click', () => { page--; renderGrid(); renderPager(); $('.tablecard').scrollIntoView({ block: 'nearest' }); });
+    const next = h('button', 'btn', 'Next'); next.type = 'button'; next.disabled = page >= pages - 1;
+    next.addEventListener('click', () => { page++; renderGrid(); renderPager(); $('.tablecard').scrollIntoView({ block: 'nearest' }); });
+    p.append(prev, h('span', '', `Page ${page + 1} of ${nf(pages)}`), next);
+    const sp = h('span', 'spacer'); p.append(sp);
+    const lab = h('label', '', 'Rows per page '); const sel = h('select'); sel.id = 'psize'; sel.setAttribute('aria-label', 'Rows per page');
+    [25, 50, 100].forEach(n => { const o = h('option', '', String(n)); o.value = n; if (n === pageSize) o.selected = true; sel.append(o); });
+    sel.addEventListener('change', () => { pageSize = +sel.value; page = 0; renderGrid(); renderPager(); });
+    lab.append(sel); p.append(lab);
+  }
+
+  // ---------- summary and histogram ----------
+  function renderSummary() {
+    const box = $('#summary');
+    box.replaceChildren();
+    const mk = (parts) => { const p = h('p'); for (const x of parts) p.append(typeof x === 'string' ? document.createTextNode(x) : x); return p; };
+    const b = t => h('b', '', t);
+    const noun = f.mode === 'wide' ? 'protein entries' : 'measurements';
+    box.append(mk([b(nf(view.length)), ' ' + noun + ' match']));
+    const hls = matched.filter(m => m.hl !== null).map(m => m.hl);
+    if (hls.length) {
+      box.append(mk(['Median half-life ', b(fmtHl(median(hls)) + ' h'), ' over ', b(nf(hls.length)), ' fitted values' + (f.mode === 'wide' ? ' in the selected cell lines' : '')]));
+      const sl = hls.filter(v => v <= CUTOFF).length;
+      box.append(mk([b(nf(sl)), ' of these are short-lived (8 h or less)']));
+    } else {
+      box.append(mk(['No fitted half-lives in this selection.']));
+    }
+  }
+  function niceStep(max) {
+    for (const s of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) if (max / s <= 5) return s;
+    return 1000;
+  }
+  function renderHist() {
+    const box = $('#hist');
+    box.replaceChildren();
+    const vals = matched.filter(m => m.hl !== null).map(m => m.hl);
+    if (!vals.length) { box.append(h('p', 'muted', 'Nothing to plot for this selection.')); return; }
+    const NB = 34, bins = new Array(NB).fill(0);
+    vals.forEach(v => { bins[Math.min(NB - 1, Math.max(0, Math.ceil(v) - 1))]++; });
+    const W = Math.max(280, box.clientWidth), H = 166, mg = { l: 40, r: 8, t: 12, b: 38 };
+    const pw = W - mg.l - mg.r, ph = H - mg.t - mg.b, bw = pw / NB;
+    const maxC = Math.max(...bins), step = niceStep(maxC), top = Math.ceil(maxC / step) * step;
+    const y = c => mg.t + ph - (c / top) * ph;
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Histogram of ${vals.length} fitted half-lives, 1 hour bins` }, box);
+    for (let c = 0; c <= top; c += step) {
+      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(c), y2: y(c), class: c === 0 ? 'ax' : 'gr' }, svg);
+      const t = svgEl('text', { x: mg.l - 6, y: y(c) + 4, 'text-anchor': 'end' }, svg); t.textContent = nf(c);
+    }
+    for (let t = 0; t <= 32; t += 8) {
+      const x = mg.l + t * bw;
+      const tx = svgEl('text', { x, y: H - mg.b + 15, 'text-anchor': 'middle' }, svg); tx.textContent = t;
+    }
+    const xt = svgEl('text', { x: mg.l + pw / 2, y: H - 2, 'text-anchor': 'middle' }, svg); xt.textContent = 'Half-life (hours)';
+    const tipBox = $('.hist-wrap');
+    let tip = $('.tip', tipBox); if (tip) tip.remove();
+    tip = h('div', 'tip'); tip.hidden = true; tipBox.append(tip);
+    const barW = Math.min(24, bw - 2);
+    bins.forEach((c, b) => {
+      const x0 = mg.l + b * bw + (bw - barW) / 2;
+      if (c > 0) {
+        const hh = mg.t + ph - y(c), r = Math.min(4, barW / 2, hh);
+        const d = `M${x0},${y(0)} V${y(c) + r} Q${x0},${y(c)} ${x0 + r},${y(c)} H${x0 + barW - r} Q${x0 + barW},${y(c)} ${x0 + barW},${y(c) + r} V${y(0)} Z`;
+        svgEl('path', { d, fill: b < CUTOFF ? 'var(--mark-short)' : 'var(--mark-rest)' }, svg);
+      }
+      const hit = svgEl('rect', { x: mg.l + b * bw, y: mg.t, width: bw, height: ph, fill: 'transparent', tabindex: 0, 'aria-label': `${b} to ${b + 1} hours: ${c} measurements` }, svg);
+      const show = () => {
+        tip.replaceChildren(h('div', 't', `${b}–${b + 1} h`), h('div', '', `${nf(c)} ${c === 1 ? 'measurement' : 'measurements'}`));
+        tip.hidden = false;
+        const left = Math.min(Math.max(0, mg.l + b * bw - 40), Math.max(0, W - 150));
+        tip.style.left = left + 'px'; tip.style.top = '30px';
+      };
+      hit.addEventListener('pointerenter', show); hit.addEventListener('focus', show);
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; }); hit.addEventListener('blur', () => { tip.hidden = true; });
+    });
+    const cx = mg.l + CUTOFF * bw;
+    svgEl('line', { x1: cx, x2: cx, y1: mg.t - 4, y2: y(0), class: 'ref' }, svg);
+    const lb = svgEl('text', { x: cx + 5, y: mg.t + 6 }, svg); lb.textContent = '8 h cutoff';
+  }
+
+  // ---------- detail panel ----------
+  function stat(vals, t) {
+    const xs = [];
+    for (let k = 0; k < 16; k++) if (TP[k] === t && vals[k] !== null) xs.push(vals[k]);
+    if (!xs.length) return null;
+    return { mean: xs.reduce((a, b) => a + b, 0) / xs.length, min: Math.min(...xs), max: Math.max(...xs), n: xs.length };
+  }
+  function reading(m) {
+    if (!m) return { val: 'not detected', txt: 'This protein entry was not quantified in this cell line.' };
+    const left = m.rem8 === null ? '' : `${pct(m.rem8)} of the starting signal remained at 8 h`;
+    if (m.hl !== null && m.sl) return { val: fmtHl(m.hl) + ' h', txt: `Short-lived. ${left}.` };
+    if (m.hl !== null) return { val: fmtHl(m.hl) + ' h', txt: `Half-life above 8 h, extrapolated beyond the measured window. ${left}.` };
+    if (m.rem8 !== null && m.rem8 >= 0.85) return { val: 'none fitted', txt: `Detected, with little change: ${left}, so no half-life was reported. Under cycloheximide it is stable or declines slowly.` };
+    return { val: 'none fitted', txt: `Detected and the signal fell (${left}), but the entry did not meet the study’s reporting criteria: a curve fit with R² above 0.8, or it was excluded as an extracellular matrix protein. This does not show the protein is long-lived.` };
+  }
+  function choose(acc, userAction) {
+    selected = acc;
+    for (const tr of $('#grid').querySelectorAll('tbody tr')) tr.setAttribute('aria-selected', String(tr.dataset.acc === acc));
+    renderDetail();
+    if (userAction && window.matchMedia('(max-width: 1080px)').matches) $('#detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  function renderDetail() {
+    const r = byAcc.get(selected);
+    if (!r) return;
+    $('#d-gene').replaceChildren(document.createTextNode(r.gene || 'Unnamed protein'));
+    if (r.iso) { const t = h('span', 'iso', 'isoform ' + r.acc.split('-')[1]); $('#d-gene').append(t); }
+    const sub = $('#d-sub'); sub.replaceChildren();
+    const a = h('a', 'mono', r.acc); a.href = 'https://www.uniprot.org/uniprotkb/' + r.base + '/entry';
+    const nDet = r.cells.filter(Boolean).length;
+    sub.append(document.createTextNode('UniProt '), a, document.createTextNode(` · detected in ${nDet} of 4 cell lines`));
+    const sib = $('#d-sib'); sib.replaceChildren();
+    const others = (byBase.get(r.base) || []).filter(x => x !== r.acc);
+    sib.hidden = !others.length;
+    if (others.length) {
+      sib.append(document.createTextNode('Same protein, other entries in the data:'));
+      others.forEach(x => { const b = h('button', '', x); b.type = 'button'; b.addEventListener('click', () => choose(x, false)); sib.append(b); });
+    }
+    const lg = $('#d-legend'); lg.replaceChildren();
+    LINES.forEach((n, i) => { if (!r.cells[i]) return; const s = h('span'); s.style.setProperty('--c', `var(--c-${n})`); s.append(h('i'), document.createTextNode(n)); lg.append(s); });
+
+    const ul = $('#d-readings'); ul.replaceChildren();
+    LINES.forEach((n, i) => {
+      const m = r.cells[i], rd = reading(m);
+      const li = h('li'), nm = h('span', 'nm'); const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${n})`);
+      nm.append(sw, document.createTextNode(n));
+      li.append(nm, h('span', 'val', rd.val), h('span', 'txt', rd.txt));
+      const pep = k => `${k} ${k === 1 ? 'peptide' : 'peptides'}`;
+      if (m && m.hl !== null) li.append(h('span', 'meta', `Fit: ${m.model || 'n/a'} · R² ${m.r2.toFixed(2)} · ${pep(m.npep)}`));
+      else if (m) li.append(h('span', 'meta', `${pep(m.npep)} quantified`));
+      ul.append(li);
+    });
+    renderCurves();
+  }
+  function renderCurves() {
+    const box = $('#curves');
+    box.replaceChildren();
+    const r = byAcc.get(selected);
+    if (!tc) { box.textContent = 'Loading curves…'; return; }
+    const series = [];
+    LINES.forEach((n, i) => {
+      const m = r.cells[i], v = m && tc.get(m.id);
+      if (v) series.push({ i, n, m, pts: TIMES.map(t => stat(v, t)) });
+    });
+    const vals = $('#d-vals'); vals.replaceChildren();
+    if (!series.length) { box.append(h('p', 'muted', 'No time-course data for this entry.')); return; }
+
+    const W = Math.max(260, box.clientWidth), H = 252, mg = { l: 54, r: 14, t: 10, b: 40 };
+    let ymax = 0;
+    series.forEach(s => s.pts.forEach(p => { if (p) ymax = Math.max(ymax, p.max); }));
+    ymax = Math.max(1.1, Math.ceil(ymax * 4) / 4);
+    const x = t => mg.l + (t / 8) * (W - mg.l - mg.r);
+    const y = v => mg.t + (1 - v / ymax) * (H - mg.t - mg.b);
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: 'img', 'aria-label': 'Decay curves: signal remaining over 8 hours of cycloheximide. Use left and right arrow keys to read each time point. A table of values follows.' }, box);
+    for (let v = 0; v <= ymax + 1e-9; v += 0.25) {
+      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v), class: v === 0 ? 'ax' : 'gr' }, svg);
+      const t = svgEl('text', { x: mg.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, svg); t.textContent = Math.round(v * 100) + '%';
+    }
+    TIMES.forEach(t => { const tx = svgEl('text', { x: x(t), y: H - mg.b + 16, 'text-anchor': 'middle' }, svg); tx.textContent = t; });
+    const xt = svgEl('text', { x: mg.l + (W - mg.l - mg.r) / 2, y: H - 6, 'text-anchor': 'middle' }, svg); xt.textContent = 'Hours in cycloheximide';
+    const yt = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${mg.t + (H - mg.t - mg.b) / 2}) rotate(-90)` }, svg); yt.textContent = 'Signal left (% of 0 h)';
+    svgEl('line', { x1: x(0), x2: x(8), y1: y(0.5), y2: y(0.5), class: 'ref' }, svg);
+    const rl = svgEl('text', { x: W - mg.r, y: y(0.5) - 5, 'text-anchor': 'end' }, svg); rl.textContent = '50%: one half-life';
+
+    for (const s of series) {
+      const g = svgEl('g', { style: `--c: var(--c-${s.n})` }, svg);
+      s.pts.forEach((p, k) => { if (p) svgEl('line', { x1: x(TIMES[k]), x2: x(TIMES[k]), y1: y(p.min), y2: y(p.max), stroke: 'var(--c)', 'stroke-width': 1.5, opacity: 0.55 }, g); });
+      const d = s.pts.map((p, k) => p ? `${k ? 'L' : 'M'}${x(TIMES[k])},${y(p.mean)}` : '').join('');
+      svgEl('path', { d, fill: 'none', stroke: 'var(--c)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
+      s.pts.forEach((p, k) => { if (p) svgEl('circle', { cx: x(TIMES[k]), cy: y(p.mean), r: 4, fill: 'var(--c)', stroke: 'var(--surface)', 'stroke-width': 2 }, g); });
+    }
+    const cross = svgEl('line', { y1: mg.t, y2: H - mg.b, class: 'cross', visibility: 'hidden' }, svg);
+    const hit = svgEl('rect', { x: mg.l - 10, y: mg.t, width: W - mg.l - mg.r + 20, height: H - mg.t - mg.b, fill: 'transparent' }, svg);
+    const tip = h('div', 'tip'); tip.hidden = true; box.append(tip);
+    let cur = TIMES.length - 1;
+    const show = k => {
+      cur = k;
+      const xx = x(TIMES[k]);
+      cross.setAttribute('x1', xx); cross.setAttribute('x2', xx); cross.setAttribute('visibility', 'visible');
+      tip.replaceChildren(h('div', 't', TIMES[k] + ' h'));
+      for (const s of series) {
+        const p = s.pts[k]; if (!p) continue;
+        const row = h('div', 'r'); row.style.setProperty('--c', `var(--c-${s.n})`);
+        row.append(h('i'), h('b', '', pct(p.mean)), h('span', '', `${s.n} (${p.n} replicates)`));
+        tip.append(row);
+      }
+      tip.hidden = false;
+      const w = tip.offsetWidth || 190;
+      tip.style.left = (xx + 14 + w > W ? Math.max(0, xx - 14 - w) : xx + 14) + 'px';
+      tip.style.top = '8px';
+    };
+    const hide = () => { cross.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+    const nearest = px => { let best = 0, bd = Infinity; TIMES.forEach((t, k) => { const dd = Math.abs(x(t) - px); if (dd < bd) { bd = dd; best = k; } }); return best; };
+    hit.addEventListener('pointermove', e => show(nearest(e.clientX - svg.getBoundingClientRect().left)));
+    hit.addEventListener('pointerleave', hide);
+    svg.addEventListener('focus', () => show(cur));
+    svg.addEventListener('blur', hide);
+    svg.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); show(Math.min(TIMES.length - 1, cur + 1)); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); show(Math.max(0, cur - 1)); }
+      if (e.key === 'Escape') hide();
+    });
+
+    const tbl = h('table'), hd = h('tr');
+    hd.append(h('th', '', 'Cell line'));
+    TIMES.forEach(t => hd.append(h('th', '', t + ' h')));
+    tbl.append(h('thead')); tbl.firstChild.append(hd);
+    const tb = h('tbody');
+    for (const s of series) {
+      const tr = h('tr'); tr.append(h('td', '', s.n));
+      s.pts.forEach(p => tr.append(h('td', '', p ? pct(p.mean) : '')));
+      tb.append(tr);
+    }
+    tbl.append(tb); vals.append(tbl);
+  }
+
+  // ---------- controls ----------
+  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+  function update(resetPage = true) {
+    if (resetPage) page = 0;
+    compute(); renderGrid(); renderPager(); renderSummary(); renderHist();
+  }
+  function defaultSort() { sort = f.mode === 'wide' ? { key: 'minhl', dir: 1 } : { key: 'hl', dir: 1 }; }
+  function syncControls() {
+    $('#q').value = f.q;
+    document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === f.mode; });
+    document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(f.lines[+c.dataset.line])));
+    $('#status').value = f.status;
+    $('#hlmin').value = f.hlMin === null ? '' : f.hlMin;
+    $('#hlmax').value = f.hlMax === null ? '' : f.hlMax;
+    $('#minshort').value = String(f.minShort);
+    $('#noiso').checked = f.noIso;
+    $('#minshort-field').hidden = f.mode !== 'wide';
+  }
+  function numOrNull(v) { const x = parseFloat(v); return Number.isFinite(x) ? x : null; }
+
+  function init() {
+    // header figures come from the data, not typed in
+    const all = ROWS.flatMap(r => r.cells.filter(Boolean));
+    $('#st-acc').textContent = nf(ROWS.length);
+    $('#st-hl').textContent = nf(all.filter(m => m.hl !== null).length);
+    $('#st-short').textContent = nf(ROWS.filter(r => r.nsl > 0).length);
+
+    syncControls();
+    $('#q').addEventListener('input', debounce(e => {
+      f.q = e.target.value; tokens = f.q.toLowerCase().split(/[\s,;]+/).filter(Boolean); update();
+    }, 150));
+    document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => {
+      f.mode = r.value; defaultSort(); syncControls(); update();
+    }));
+    document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+      const i = +c.dataset.line;
+      if (f.lines[i] && f.lines.filter(Boolean).length === 1) return; // keep at least one cell line on
+      f.lines[i] = !f.lines[i]; c.setAttribute('aria-pressed', String(f.lines[i])); update();
+    }));
+    $('#status').addEventListener('change', e => { f.status = e.target.value; update(); });
+    $('#hlmin').addEventListener('input', e => { f.hlMin = numOrNull(e.target.value); update(); });
+    $('#hlmax').addEventListener('input', e => { f.hlMax = numOrNull(e.target.value); update(); });
+    $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
+    $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
+    $('#reset').addEventListener('click', () => { f = defaults(); tokens = []; defaultSort(); syncControls(); update(); $('#copystatus').textContent = ''; });
+    $('#copy').addEventListener('click', copyTable);
+
+    if (!byAcc.has(selected)) selected = ROWS[0].acc;
+    defaultSort();
+    update();
+    renderDetail();
+
+    let lastW = 0;
+    new ResizeObserver(debounce(() => {
+      const w = $('#hist').clientWidth, cw = $('#curves').clientWidth;
+      if (w !== lastW) { lastW = w; renderHist(); }
+      if (tc && cw && !$('#curves svg')) renderCurves();
+      else if (tc && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
+    }, 120)).observe(document.body);
+  }
+
+  async function copyTable() {
+    const out = [];
+    const num = v => (v === null ? '' : String(v));
+    if (f.mode === 'wide') {
+      const ls = LINES.filter((n, i) => f.lines[i]);
+      out.push(['gene', 'uniprot', ...ls.map(n => n + '_half_life_h'), 'short_lived_in_n_lines'].join('\t'));
+      for (const r of view) {
+        out.push([r.gene, r.acc, ...LINES.map((n, i) => f.lines[i] ? (r.cells[i] ? (r.cells[i].hl === null ? 'no_half_life' : r.cells[i].hl) : '') : null).filter(v => v !== null), r.nsl].join('\t'));
+      }
+    } else {
+      out.push(['gene', 'uniprot', 'cell_line', 'half_life_h', 'signal_left_at_8h', 'r_squared', 'fit', 'peptides', 'short_lived'].join('\t'));
+      for (const m of view) out.push([m.gene, m.acc, LINES[m.line], num(m.hl), num(m.rem8), num(m.r2), m.model, num(m.npep), m.sl ? 1 : 0].join('\t'));
+    }
+    const text = out.join('\n'), st = $('#copystatus');
+    try {
+      await navigator.clipboard.writeText(text);
+      st.textContent = `Copied ${nf(view.length)} rows as tab-separated text.`;
+    } catch (e) {
+      try {
+        const ta = h('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select();
+        const ok = document.execCommand('copy'); ta.remove();
+        st.textContent = ok ? `Copied ${nf(view.length)} rows as tab-separated text.` : 'This browser blocked copying. Select the table rows and copy them manually.';
+      } catch (e2) { st.textContent = 'This browser blocked copying. Select the table rows and copy them manually.'; }
+    }
+  }
+
+  load();
+})();

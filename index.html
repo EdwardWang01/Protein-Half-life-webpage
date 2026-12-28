@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protein half-life explorer</title>
+<meta name="claude:search" content="A searchable, sortable table of protein half-lives measured in four human cell lines (U2OS, HEK293T, HCT116, RPE1) after blocking new protein synthesis with cycloheximide. Filter by cell line, half-life range and short-lived status, compare a protein across cell lines, and click a row to see its decay curve with a plain-language reading. Looks like a clean scientific data browser. Also known as a protein turnover or degradation database viewer.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>Protein half-life explorer</h1>
+    <p class="lede">How fast do human proteins disappear once cells stop making new protein? This page lets you search, filter and compare half-lives for about 11,700 proteins in four human cell lines (Li et al., Molecular Cell 2021).</p>
+    <ul class="stats" aria-label="Dataset size">
+      <li><b id="st-acc">11,747</b><span>protein entries quantified</span></li>
+      <li><b id="st-hl">6,418</b><span>half-lives reported (protein × cell line)</span></li>
+      <li><b id="st-short">1,017</b><span>short-lived entries (8 h or less)</span></li>
+      <li><b id="st-lines">4</b><span>cell lines</span></li>
+    </ul>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="explain" aria-label="How to read this page">
+    <article>
+      <h3>What is measured</h3>
+      <p>Cells were treated with cycloheximide, a drug that stops new protein being made. Existing protein was then tracked for 8 hours. A half-life is the time for half of a protein to disappear.</p>
+    </article>
+    <article>
+      <h3>What short-lived means</h3>
+      <p>The study calls a protein short-lived when its half-life is 8 hours or less and the decay curve fits well (R² above 0.8). The 8 hour cutoff was chosen by the authors.</p>
+    </article>
+    <article>
+      <h3>“None fitted” is not “stable”</h3>
+      <p>A protein can be detected with no half-life reported. It may have lost under 15% of its signal in 8 hours, the curve may have fitted poorly, or it may have been excluded as an extracellular matrix protein.</p>
+    </article>
+    <article>
+      <h3>Treat values above 8 h with care</h3>
+      <p>The experiment stops at 8 hours, so a half-life of 17 h is extrapolated from a partial decline. Cycloheximide can also change how some proteins behave, so these are not steady-state half-lives.</p>
+    </article>
+  </section>
+
+  <section class="card controls" aria-label="Filters">
+    <div class="row">
+      <div class="field grow">
+        <label for="q">Search genes or UniProt IDs</label>
+        <input id="q" type="search" placeholder="e.g. TP53, MYC, P04637" autocomplete="off" spellcheck="false">
+      </div>
+      <fieldset class="field">
+        <legend>Table layout</legend>
+        <div class="seg" role="radiogroup" aria-label="Table layout">
+          <label><input type="radio" name="mode" value="wide" checked><span>Compare cell lines</span></label>
+          <label><input type="radio" name="mode" value="long"><span>One row per measurement</span></label>
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="row">
+      <fieldset class="field">
+        <legend>Cell lines</legend>
+        <div class="chips" id="chips">
+          <button type="button" class="chip" data-line="0" aria-pressed="true" style="--c: var(--c-U2OS)"><i></i>U2OS</button>
+          <button type="button" class="chip" data-line="1" aria-pressed="true" style="--c: var(--c-HEK293T)"><i></i>HEK293T</button>
+          <button type="button" class="chip" data-line="2" aria-pressed="true" style="--c: var(--c-HCT116)"><i></i>HCT116</button>
+          <button type="button" class="chip" data-line="3" aria-pressed="true" style="--c: var(--c-RPE1)"><i></i>RPE1</button>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="status">Show</label>
+        <select id="status">
+          <option value="short" selected>Short-lived (8 h or less)</option>
+          <option value="reported">Any fitted half-life</option>
+          <option value="nohl">Detected, no half-life fitted</option>
+          <option value="all">Everything detected</option>
+        </select>
+      </div>
+      <fieldset class="field">
+        <legend>Half-life range (hours)</legend>
+        <div class="range">
+          <input id="hlmin" type="number" min="0" max="40" step="0.5" placeholder="min" aria-label="Minimum half-life in hours">
+          <span class="muted" aria-hidden="true">to</span>
+          <input id="hlmax" type="number" min="0" max="40" step="0.5" placeholder="max" aria-label="Maximum half-life in hours">
+        </div>
+      </fieldset>
+      <div class="field" id="minshort-field">
+        <label for="minshort">Short-lived in (all 4 lines)</label>
+        <select id="minshort">
+          <option value="0" selected>Any number of lines</option>
+          <option value="2">2 or more lines</option>
+          <option value="3">3 or more lines</option>
+          <option value="4">All 4 lines</option>
+        </select>
+      </div>
+      <label class="check"><input id="noiso" type="checkbox"> Hide isoform entries</label>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="copy">Copy table</button>
+      <button type="button" class="btn" id="reset">Reset filters</button>
+    </div>
+
+    <div class="legend" aria-label="Symbols used in the table">
+      <span><i class="dot filled"></i>short-lived, half-life in hours</span>
+      <span><i class="dot ring"></i>longer half-life, extrapolated beyond 8 h</span>
+      <span><span class="none">none</span> detected, no half-life fitted</span>
+      <span><span class="absent">·</span> not detected in this cell line</span>
+      <span id="copystatus" class="status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="card overview" aria-label="Summary of the current selection">
+    <div>
+      <h2>Current selection</h2>
+      <div class="summary" id="summary" aria-live="polite"></div>
+    </div>
+    <div class="hist-wrap">
+      <div class="hist-title">Fitted half-lives in the selection (hours)</div>
+      <div class="hist-legend"><span><i style="background: var(--mark-short)"></i>8 h or less</span><span><i style="background: var(--mark-rest)"></i>above 8 h</span></div>
+      <div id="hist"></div>
+    </div>
+  </section>
+
+  <div class="main">
+    <section class="card tablecard" aria-label="Results">
+      <div class="tablescroll"><table class="data" id="grid"></table></div>
+      <div class="pager" id="pager"></div>
+    </section>
+
+    <aside class="card detail" id="detail" aria-label="Selected protein">
+      <header>
+        <h2 id="d-gene"></h2>
+        <p id="d-sub"></p>
+      </header>
+      <div class="siblings" id="d-sib" hidden></div>
+      <div class="curve-legend" id="d-legend"></div>
+      <div class="curves" id="curves"></div>
+      <ul class="readings" id="d-readings"></ul>
+      <details class="vals"><summary>Show chart values</summary><div id="d-vals"></div></details>
+    </aside>
+  </div>
+
+  <section class="card about" id="about" aria-label="About this data">
+    <div>
+      <h2>Source</h2>
+      <p>Li J, Cai Z, Vaites LP, Shen N, Mitchell DC, Huttlin EL, Paulo JA, Harry BL, Gygi SP. Proteome-wide mapping of short-lived proteins in human cells. <i>Molecular Cell</i> 81(22):4722–4735 (2021).</p>
+      <ul>
+        <li><a href="https://doi.org/10.1016/j.molcel.2021.09.015">doi.org/10.1016/j.molcel.2021.09.015</a></li>
+        <li>Raw mass spectrometry data: ProteomeXchange <a href="https://proteomecentral.proteomexchange.org/dataset/PXD024513">PXD024513</a></li>
+        <li>Values are shown as published in Supplementary Tables S1 and S2. Nothing was re-fitted.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Method in brief</h2>
+      <ul>
+        <li>Cells grown to about 80% confluence were treated with 50 µg/ml cycloheximide for 0, 1, 2, 4, 6 or 8 hours (2 to 4 replicates per time point).</li>
+        <li>Protein amounts were measured by TMTpro 16-plex mass spectrometry and scaled to the 0 h signal.</li>
+        <li>Half-lives come from a first-order decay fit. Proteins losing over 30% by 8 h were fitted with a curve that levels off; others with a straight line on a log scale. A few were fitted by hand from the first two time points.</li>
+        <li>The table lists a half-life only for proteins that lost over 15% of their signal by 8 h with R² above 0.8.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Cell lines</h2>
+      <dl>
+        <dt><span class="swatch" style="--c: var(--c-U2OS)"></span>U2OS</dt><dd>osteosarcoma, bone (ATCC HTB-96), cancer-derived</dd>
+        <dt><span class="swatch" style="--c: var(--c-HEK293T)"></span>HEK293T</dt><dd>embryonic kidney (ATCC CRL-3216)</dd>
+        <dt><span class="swatch" style="--c: var(--c-HCT116)"></span>HCT116</dt><dd>colorectal carcinoma (ATCC CCL-247), cancer-derived</dd>
+        <dt><span class="swatch" style="--c: var(--c-RPE1)"></span>RPE1</dt><dd>retinal pigment epithelium (ATCC CRL-4000)</dd>
+      </dl>
+    </div>
+    <div>
+      <h2>Reading the entries</h2>
+      <ul>
+        <li><b>Isoforms.</b> An accession such as P01106-2 is a specific protein isoform. The paper shows isoforms can differ in stability, so they are kept as separate entries. Use “Hide isoform entries” to see canonical entries only.</li>
+        <li><b>Counts.</b> The paper’s totals of 11,747 and 1,017 count each accession separately. Merged by canonical UniProt ID they are 11,148 and 1,004.</li>
+        <li><b>Signal left at 8 h</b> is the mean 8 h signal divided by the mean 0 h signal. For entries with no fitted half-life it comes from Table S1 and lacks the authors’ normalisation to long-lived proteins, so treat it as approximate.</li>
+        <li>Proteins were identified against a UniProt release from February 2020, so some accessions may since have been merged or retired.</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+<footer><div class="wrap">Dataset 1 of a planned unified protein half-life resource. Curated 28 December 2026. Other studies are not yet included.</div></footer>
+
+<script src="app.js"></script>
+</body>
+</html>
