@@ -1,4 +1,4 @@
-/* Protein half-life explorer
+﻿/* Protein half-life explorer
    Layout idea: a calm, document-like tool. One neutral ink for chrome and selection, so the only hues on
    the page are the four cell lines (U2OS, HEK293T, HCT116, RPE1). Colour means "which cell line", with one
    deliberate exception: red (--hit) on the ranked curve marks what the viewer searched for or selected. */
@@ -15,6 +15,7 @@
   --mark-short: #4a4a4a;
   --mark-rest: #b3b3b3;
   --hit: #d81e37;
+  --go: #7a4ddb;
   --c-U2OS: #257de0;
   --c-HEK293T: #f47230;
   --c-HCT116: #00b894;
@@ -37,6 +38,7 @@
     --mark-short: #d2d2d2;
     --mark-rest: #5d5d5d;
     --hit: #ff5d6e;
+    --go: #b08cf5;
     --c-U2OS: #338ced;
     --c-HEK293T: #e76624;
     --c-HCT116: #00a888;
@@ -57,6 +59,7 @@
   --mark-short: #d2d2d2;
   --mark-rest: #5d5d5d;
   --hit: #ff5d6e;
+  --go: #b08cf5;
   --c-U2OS: #338ced;
   --c-HEK293T: #e76624;
   --c-HCT116: #00a888;
@@ -165,6 +168,11 @@ input[type="number"] { width: 84px; font-variant-numeric: tabular-nums; }
 .ls-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ls-legend i { width: 14px; border-top: 2.5px solid var(--c); flex: none; }
 .ls-legend i.hit { width: 9px; height: 9px; border: 0; border-radius: 50%; background: var(--hit); }
+.ls-legend i.go { width: 9px; height: 9px; border: 0; border-radius: 50%; background: var(--go); }
+.ls-opts #goterm { max-width: 290px; }
+.go-note b { color: var(--ink); font-weight: 650; }
+svg .godot { fill: var(--go); stroke: var(--surface); stroke-width: 1; }
+svg .gorug { stroke: var(--go); stroke-width: 1.5; opacity: 0.75; }
 .ls-wrap { position: relative; min-width: 0; }
 .ls-note { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; min-height: 1.2em; text-wrap: pretty; }
 .ls-note b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }

@@ -50,6 +50,29 @@ which is itself a perturbation. An apparent half-life under translational arrest
 is not the same quantity as turnover measured by pulsed SILAC in growing cells.
 This is exactly why the schema never averages across studies.
 
+### The ranked curve
+
+Below the filters, every protein with a fitted half-life appears as one point on
+a single curve, ordered shortest to longest, with the 8 h cutoff marked. Draw it
+as one curve per cell line or as a single combined curve (median per protein),
+on a log or linear axis.
+
+Two kinds of highlight sit on top of it:
+
+- **Search** marks what you typed in red, labelled, with its percentile spelled
+  out — "CCND1: U2OS 0.55 h, shorter-lived than 99% of proteins".
+- **A gene ontology term** marks all its members in violet, both as points on the
+  curve and as ticks along the axis, and reports the set's median half-life
+  against the median of everything plotted. Proteins annotated *RNA catabolic
+  process* sit at 23.0 h against 12.9 h overall; *cyclin-dependent protein kinase
+  regulator activity* sits at 8.3 h.
+
+GO annotations are propagated up `is_a` and `part_of`, so a protein annotated to
+*mitotic cell cycle* also counts under *cell cycle*. `NOT`-qualified annotations
+are excluded. Only terms with 20 to 600 members among proteins that have a fitted
+half-life are offered: fewer than 20 is noise on a 1,900-point curve, and more
+than 600 says little about any individual protein.
+
 ### Isoforms
 
 Accessions such as `P01106-2` are specific isoforms, and the paper shows isoforms
@@ -68,11 +91,13 @@ app.js                  filtering, sorting, histogram, decay curves
 data/
   measurements.csv      36,021 rows, one per protein × cell line
   timecourses.json      16 time-course values per measurement, lazily loaded
+  go.json               1,491 gene ontology terms and their members, lazily loaded
 pipeline/
   schema.sql            SQLite schema
   load_li2021.py        supplementary tables  ->  SQLite
   validate_li2021.py    30 checks against values stated in the paper
-  export_web.py         SQLite  ->  the two files in data/
+  export_web.py         SQLite  ->  measurements.csv and timecourses.json
+  build_go.py           SQLite + GO files  ->  go.json
   source/
     NIHMS1747401-supplement-Table_S1.xlsx
     NIHMS1747401-supplement-Table_S2.xlsx
@@ -110,6 +135,14 @@ Each command is a single line, so it works in bash and PowerShell alike.
 
 Step 1 prints row counts, step 2 prints `30/30 checks passed`, and step 3
 reproduces `data/measurements.csv` and `data/timecourses.json` byte for byte.
+
+Rebuilding the gene ontology data is a separate, optional step, because it needs
+two large files that are not committed. Download them first (URLs, versions and
+checksums are in `pipeline/source/SOURCE.md`), then:
+
+```
+python pipeline/build_go.py halflife.db go-basic.obo goa_human.gaf.gz data
+```
 
 On Windows, git may then report `data/measurements.csv` as modified. That is
 `core.autocrlf` rewriting line endings in the working copy, not a change in
@@ -185,6 +218,10 @@ validation script, the exporter and the website itself. Reuse it freely.
 tables in `pipeline/source/`, are the work of Li et al. and belong to them and
 their publisher. GitHub will label this repository "MIT" because that is what
 the licence file says; that label applies to the code only.
+
+**The gene ontology data in `data/go.json`** derives from the Gene Ontology and
+UniProt-GOA, both released under CC BY 4.0 and cited in
+`pipeline/source/SOURCE.md`.
 
 ### Reuse of the source tables
 

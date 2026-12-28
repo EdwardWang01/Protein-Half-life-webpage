@@ -58,6 +58,14 @@
       for (const rec of arr) tc.set(rec[0], rec.slice(1));
       renderDetail();
     }).catch(() => { $('#curves').textContent = 'Decay curves could not be loaded.'; });
+    fetch('data/go.json').then(r => r.json()).then(d => {
+      goData = d;
+      fillGoSelect();
+    }).catch(() => {
+      const sel = $('#goterm');
+      sel.replaceChildren(h('option', '', 'Gene ontology terms could not be loaded'));
+      sel.disabled = true;
+    });
   }
 
   function parse(text) {
@@ -345,6 +353,38 @@
   // One curve per cell line (or one combined curve), x = rank as a percentage of the proteins
   // in that curve, y = half-life. Searched proteins are marked in red on top of the curves.
   let lsMode = 'lines', lsScale = 'log';
+  let goData = null, goTerm = '', goSet = null, goLabel = '';
+
+  function setGoTerm(id) {
+    goTerm = id;
+    goSet = null; goLabel = '';
+    if (goData && id) {
+      const t = goData.terms.find(x => x[0] === id);
+      if (t) { goSet = new Set(t[3].map(i => goData.accs[i])); goLabel = t[1]; }
+    }
+  }
+  function fillGoSelect() {
+    const sel = $('#goterm');
+    sel.replaceChildren();
+    const none = h('option', '', 'None — no term highlighted');
+    none.value = '';
+    sel.append(none);
+    const groups = { P: 'Biological process', F: 'Molecular function', C: 'Cellular component' };
+    for (const key of ['P', 'F', 'C']) {
+      const og = document.createElement('optgroup');
+      og.label = groups[key];
+      let n = 0;
+      for (const [id, nm, asp, mem] of goData.terms) {
+        if (asp !== key) continue;
+        const o = h('option', '', `${nm} (${nf(mem.length)})`);
+        o.value = id;
+        og.append(o); n++;
+      }
+      if (n) sel.append(og);
+    }
+    sel.disabled = false;
+    sel.value = goTerm;
+  }
 
   function lsSeries() {
     const out = [];
@@ -354,7 +394,7 @@
         if (f.noIso && r.iso) continue;
         const hs = [];
         for (let i = 0; i < 4; i++) { const m = r.cells[i]; if (f.lines[i] && m && m.hl !== null) hs.push(m.hl); }
-        if (hs.length) pts.push({ acc: r.acc, gene: r.gene, hl: median(hs), n: hs.length });
+        if (hs.length) pts.push({ acc: r.acc, base: r.base, gene: r.gene, hl: median(hs), n: hs.length });
       }
       pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
       out.push({ name: null, label: 'All selected cell lines', pts });
@@ -365,7 +405,7 @@
         for (const r of ROWS) {
           if (f.noIso && r.iso) continue;
           const m = r.cells[i];
-          if (m && m.hl !== null) pts.push({ acc: r.acc, gene: r.gene, hl: m.hl, n: 1 });
+          if (m && m.hl !== null) pts.push({ acc: r.acc, base: r.base, gene: r.gene, hl: m.hl, n: 1 });
         }
         pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
         out.push({ name: n, label: n, pts });
@@ -453,6 +493,25 @@
       }, svg);
     }
 
+    // Gene-ontology members, drawn under the red search markers. Many points at once, so these
+    // are small and translucent: the shape of where the set sits on the curve is the signal.
+    const goVals = [];
+    if (goSet) {
+      const rugY = H - mg.b;
+      for (const s of series) {
+        const n = s.pts.length;
+        s.pts.forEach((p, k) => {
+          if (!goSet.has(p.base)) return;
+          goVals.push(p.hl);
+          const px = x(n === 1 ? 50 : (k / (n - 1)) * 100);
+          // A tick on the axis as well as a dot on the curve: where a set sits along the
+          // ranking is the thing worth seeing, and ticks read even where the curves crowd.
+          svgEl('line', { x1: px, x2: px, y1: rugY, y2: rugY + 7, class: 'gorug' }, svg);
+          svgEl('circle', { cx: px, cy: y(p.hl), r: 3.5, class: 'godot' }, svg);
+        });
+      }
+    }
+
     // Red markers for searched or selected proteins. Every hit gets a dot; labels are one per
     // protein (not per cell line) and are pushed apart vertically, or dropped if there are many.
     for (const ht of hits) {
@@ -499,13 +558,36 @@
       sp.append(h('i'), document.createTextNode(`${s.label} (${nf(s.pts.length)} proteins)`));
       legend.append(sp);
     }
+    if (goSet) {
+      const sp = h('span');
+      sp.append(h('i', 'go'), document.createTextNode(goLabel));
+      legend.append(sp);
+    }
     if (hits.length) {
       const sp = h('span');
       sp.append(h('i', 'hit'), document.createTextNode(tokens.length ? 'your search' : 'selected protein'));
       legend.append(sp);
     }
 
-    // Readout under the chart
+    // Readout under the chart. The GO sentence comes first: it is a statement about the data,
+    // where the search sentence is only about where the viewer's proteins sit.
+    if (goSet) {
+      const all = series.flatMap(s => s.pts.map(p => p.hl));
+      const gp = h('span', 'go-note');
+      if (goVals.length) {
+        const mg_ = median(goVals), ma = median(all);
+        const dir = mg_ < ma ? 'shorter' : mg_ > ma ? 'longer' : 'the same';
+        gp.append(
+          h('b', '', goLabel), document.createTextNode(`: ${nf(goVals.length)} of the plotted points, median half-life `),
+          h('b', '', fmtHl(mg_) + ' h'), document.createTextNode(dir === 'the same' ? ', the same as all plotted proteins. ' : `, ${dir}-lived than all plotted proteins at `),
+          dir === 'the same' ? document.createTextNode('') : h('b', '', fmtHl(ma) + ' h'),
+          document.createTextNode('. '),
+        );
+      } else {
+        gp.append(h('b', '', goLabel), document.createTextNode(': none of its proteins have a fitted half-life in the selected cell lines. '));
+      }
+      note.append(gp);
+    }
     if (tokens.length && !hits.length) {
       note.append(document.createTextNode('No protein matching that search has a fitted half-life in the selected cell lines.'));
     } else if (hits.length && perProtein.size <= 10) {
@@ -713,13 +795,18 @@
     $('#hlmax').addEventListener('input', e => { f.hlMax = numOrNull(e.target.value); update(); });
     $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
+    $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); renderLandscape(); });
     document.querySelectorAll('input[name="lsmode"]').forEach(r => r.addEventListener('change', () => {
       if (r.checked) { lsMode = r.value; renderLandscape(); }
     }));
     document.querySelectorAll('input[name="lsscale"]').forEach(r => r.addEventListener('change', () => {
       if (r.checked) { lsScale = r.value; renderLandscape(); }
     }));
-    $('#reset').addEventListener('click', () => { f = defaults(); tokens = []; defaultSort(); syncControls(); update(); $('#copystatus').textContent = ''; });
+    $('#reset').addEventListener('click', () => {
+      f = defaults(); tokens = []; defaultSort(); setGoTerm('');
+      if (goData) $('#goterm').value = '';
+      syncControls(); update(); $('#copystatus').textContent = '';
+    });
     $('#copy').addEventListener('click', copyTable);
 
     if (!byAcc.has(selected)) selected = ROWS[0].acc;
