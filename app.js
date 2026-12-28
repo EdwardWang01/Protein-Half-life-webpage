@@ -341,6 +341,198 @@
     const lb = svgEl('text', { x: cx + 5, y: mg.t + 6 }, svg); lb.textContent = '8 h cutoff';
   }
 
+  // ---------- landscape: every protein ranked by half-life ----------
+  // One curve per cell line (or one combined curve), x = rank as a percentage of the proteins
+  // in that curve, y = half-life. Searched proteins are marked in red on top of the curves.
+  let lsMode = 'lines', lsScale = 'log';
+
+  function lsSeries() {
+    const out = [];
+    if (lsMode === 'combined') {
+      const pts = [];
+      for (const r of ROWS) {
+        if (f.noIso && r.iso) continue;
+        const hs = [];
+        for (let i = 0; i < 4; i++) { const m = r.cells[i]; if (f.lines[i] && m && m.hl !== null) hs.push(m.hl); }
+        if (hs.length) pts.push({ acc: r.acc, gene: r.gene, hl: median(hs), n: hs.length });
+      }
+      pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
+      out.push({ name: null, label: 'All selected cell lines', pts });
+    } else {
+      LINES.forEach((n, i) => {
+        if (!f.lines[i]) return;
+        const pts = [];
+        for (const r of ROWS) {
+          if (f.noIso && r.iso) continue;
+          const m = r.cells[i];
+          if (m && m.hl !== null) pts.push({ acc: r.acc, gene: r.gene, hl: m.hl, n: 1 });
+        }
+        pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
+        out.push({ name: n, label: n, pts });
+      });
+    }
+    return out;
+  }
+
+  function lsHits(series) {
+    // Points to mark in red: everything matching the search box, plus the selected protein.
+    const hits = [];
+    for (const s of series) {
+      const n = s.pts.length;
+      if (!n) continue;
+      s.pts.forEach((p, k) => {
+        const g = (p.gene || '').toLowerCase(), a = p.acc.toLowerCase();
+        const searched = tokens.length && tokens.some(t => g.startsWith(t) || a.startsWith(t));
+        if (searched || (!tokens.length && p.acc === selected)) {
+          hits.push({ s, p, pctX: n === 1 ? 50 : (k / (n - 1)) * 100, rank: k + 1, total: n, searched });
+        }
+      });
+    }
+    return hits;
+  }
+
+  function renderLandscape() {
+    const box = $('#landscape');
+    box.replaceChildren();
+    const legend = $('#ls-legend'), note = $('#ls-note');
+    legend.replaceChildren(); note.replaceChildren();
+
+    const series = lsSeries().filter(s => s.pts.length > 1);
+    if (!series.length) { box.append(h('p', 'muted', 'No fitted half-lives for the selected cell lines.')); return; }
+
+    const hits = lsHits(series);
+    const W = Math.max(320, box.clientWidth), H = 420, mg = { l: 56, r: 18, t: 14, b: 46 };
+    const pw = W - mg.l - mg.r, ph = H - mg.t - mg.b;
+
+    let lo = Infinity, hi = 0;
+    series.forEach(s => { lo = Math.min(lo, s.pts[0].hl); hi = Math.max(hi, s.pts[s.pts.length - 1].hl); });
+    const useLog = lsScale === 'log';
+    const y0 = useLog ? Math.log10(Math.max(0.1, lo * 0.9)) : 0;
+    const y1 = useLog ? Math.log10(hi * 1.1) : Math.ceil(hi / 5) * 5;
+    const y = v => mg.t + ph - ((useLog ? Math.log10(Math.max(v, 0.1)) : v) - y0) / (y1 - y0) * ph;
+    const x = pc => mg.l + (pc / 100) * pw;
+
+    const svg = svgEl('svg', {
+      width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img',
+      'aria-label': `Half-life against rank for ${series.map(s => `${nf(s.pts.length)} proteins in ${s.label}`).join('; ')}. The table below lists the same values.`,
+    }, box);
+
+    const ticks = useLog
+      ? [0.25, 0.5, 1, 2, 4, 8, 16, 32].filter(v => v >= Math.pow(10, y0) && v <= Math.pow(10, y1))
+      : Array.from({ length: 6 }, (_, i) => (y1 / 5) * i);
+    for (const v of ticks) {
+      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v), class: v === 0 ? 'ax' : 'gr' }, svg);
+      const t = svgEl('text', { x: mg.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, svg);
+      t.textContent = v >= 1 ? String(v) : String(v);
+    }
+    for (let pc = 0; pc <= 100; pc += 25) {
+      const t = svgEl('text', { x: x(pc), y: H - mg.b + 18, 'text-anchor': 'middle' }, svg);
+      t.textContent = pc + '%';
+    }
+    const xt = svgEl('text', { x: mg.l + pw / 2, y: H - 6, 'text-anchor': 'middle' }, svg);
+    xt.textContent = 'Proteins ordered by half-life (shortest to longest)';
+    const yt = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(13 ${mg.t + ph / 2}) rotate(-90)` }, svg);
+    yt.textContent = 'Half-life (hours)' + (useLog ? ', log scale' : '');
+
+    if (CUTOFF <= Math.pow(10, y1) || !useLog) {
+      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(CUTOFF), y2: y(CUTOFF), class: 'ref' }, svg);
+      const rl = svgEl('text', { x: W - mg.r, y: y(CUTOFF) - 6, 'text-anchor': 'end' }, svg);
+      rl.textContent = '8 h: the study’s short-lived cutoff';
+    }
+
+    // Curves. Thinned to at most one point per horizontal pixel: the shape is identical and
+    // a path with 1,900 nodes per cell line is wasteful.
+    for (const s of series) {
+      const n = s.pts.length, step = Math.max(1, Math.floor(n / Math.max(1, Math.round(pw))));
+      let d = '';
+      for (let k = 0; k < n; k += step) d += `${d ? 'L' : 'M'}${x((k / (n - 1)) * 100).toFixed(1)},${y(s.pts[k].hl).toFixed(1)}`;
+      d += `L${x(100).toFixed(1)},${y(s.pts[n - 1].hl).toFixed(1)}`;
+      svgEl('path', {
+        d, fill: 'none', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+        stroke: s.name ? `var(--c-${s.name})` : 'var(--mark-short)',
+      }, svg);
+    }
+
+    // Red markers for searched or selected proteins. Every hit gets a dot; labels are one per
+    // protein (not per cell line) and are pushed apart vertically, or dropped if there are many.
+    for (const ht of hits) {
+      svgEl('line', { x1: x(ht.pctX), x2: x(ht.pctX), y1: y(ht.p.hl), y2: H - mg.b, class: 'hitline' }, svg);
+      svgEl('circle', { cx: x(ht.pctX), cy: y(ht.p.hl), r: 5, class: 'hitdot' }, svg);
+    }
+    const perProtein = new Map();
+    for (const ht of hits) if (!perProtein.has(ht.p.acc)) perProtein.set(ht.p.acc, ht);
+    if (perProtein.size <= 10) {
+      const labels = [...perProtein.values()]
+        .map(ht => ({ ht, px: x(ht.pctX), py: y(ht.p.hl) - 9, text: ht.p.gene || ht.p.acc }))
+        .sort((a, b) => a.py - b.py);
+      // Greedy placement: a label only moves when it would collide with one already placed,
+      // which means sharing roughly the same x as well as the same y. Try up, then down.
+      const GAP = 13, NEAR = 8 + 7.2 * Math.max(...labels.map(L => L.text.length));
+      const placed = [];
+      const clash = (px, py) => placed.some(o => Math.abs(o.px - px) < NEAR && Math.abs(o.py - py) < GAP);
+      for (const L of labels) {
+        if (clash(L.px, L.py)) {
+          let moved = false;
+          for (let d = GAP; d <= GAP * 6 && !moved; d += GAP) {
+            for (const cand of [L.py - d, L.py + d]) {
+              if (cand > mg.t + 8 && cand < H - mg.b - 4 && !clash(L.px, cand)) { L.py = cand; moved = true; break; }
+            }
+          }
+          if (!moved) { L.skip = true; continue; }
+        }
+        placed.push(L);
+      }
+      for (const L of placed) {
+        const toLeft = L.px > mg.l + pw * 0.7;
+        const t = svgEl('text', {
+          x: L.px + (toLeft ? -9 : 9), y: L.py, 'text-anchor': toLeft ? 'end' : 'start', class: 'hitlab',
+        }, svg);
+        t.textContent = L.text;
+      }
+    }
+
+    // Legend
+    for (const s of series) {
+      const sp = h('span');
+      if (s.name) sp.style.setProperty('--c', `var(--c-${s.name})`);
+      else sp.style.setProperty('--c', 'var(--mark-short)');
+      sp.append(h('i'), document.createTextNode(`${s.label} (${nf(s.pts.length)} proteins)`));
+      legend.append(sp);
+    }
+    if (hits.length) {
+      const sp = h('span');
+      sp.append(h('i', 'hit'), document.createTextNode(tokens.length ? 'your search' : 'selected protein'));
+      legend.append(sp);
+    }
+
+    // Readout under the chart
+    if (tokens.length && !hits.length) {
+      note.append(document.createTextNode('No protein matching that search has a fitted half-life in the selected cell lines.'));
+    } else if (hits.length && perProtein.size <= 10) {
+      const byAccHits = new Map();
+      for (const ht of hits) {
+        const k = ht.p.acc;
+        if (!byAccHits.has(k)) byAccHits.set(k, []);
+        byAccHits.get(k).push(ht);
+      }
+      const parts = [];
+      for (const [acc, list] of byAccHits) {
+        const g = list[0].p.gene || acc;
+        const bits = list.map(ht => `${ht.s.name ? ht.s.name + ' ' : ''}${fmtHl(ht.p.hl)} h, shorter-lived than ${Math.round(100 - (ht.rank / ht.total) * 100)}% of proteins`);
+        parts.push(`${g}: ${bits.join('; ')}`);
+      }
+      note.append(h('b', '', parts.length === 1 ? '' : nf(parts.length) + ' proteins marked. '), document.createTextNode(parts.join(' · ')));
+      const missed = tokens.filter(t => !hits.some(ht => (ht.p.gene || '').toLowerCase().startsWith(t) || ht.p.acc.toLowerCase().startsWith(t)));
+      if (missed.length) {
+        note.append(document.createTextNode(` · No fitted half-life in the selected cell lines for ${missed.join(', ').toUpperCase()}, so nothing is marked for it.`));
+      }
+    } else if (hits.length) {
+      note.append(h('b', '', nf(hits.length)), document.createTextNode(' points marked in red. Narrow the search to see labels.'));
+    } else {
+      note.append(document.createTextNode('Search for a gene or UniProt ID above to mark it in red, or click a row in the table.'));
+    }
+  }
+
   // ---------- detail panel ----------
   function stat(vals, t) {
     const xs = [];
@@ -360,6 +552,7 @@
     selected = acc;
     for (const tr of $('#grid').querySelectorAll('tbody tr')) tr.setAttribute('aria-selected', String(tr.dataset.acc === acc));
     renderDetail();
+    if (!tokens.length) renderLandscape(); // with no search, the curve marks the selected protein
     if (userAction && window.matchMedia('(max-width: 1080px)').matches) $('#detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   function renderDetail() {
@@ -480,7 +673,7 @@
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   function update(resetPage = true) {
     if (resetPage) page = 0;
-    compute(); renderGrid(); renderPager(); renderSummary(); renderHist();
+    compute(); renderGrid(); renderPager(); renderSummary(); renderHist(); renderLandscape();
   }
   function defaultSort() { sort = f.mode === 'wide' ? { key: 'minhl', dir: 1 } : { key: 'hl', dir: 1 }; }
   function syncControls() {
@@ -520,6 +713,12 @@
     $('#hlmax').addEventListener('input', e => { f.hlMax = numOrNull(e.target.value); update(); });
     $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
+    document.querySelectorAll('input[name="lsmode"]').forEach(r => r.addEventListener('change', () => {
+      if (r.checked) { lsMode = r.value; renderLandscape(); }
+    }));
+    document.querySelectorAll('input[name="lsscale"]').forEach(r => r.addEventListener('change', () => {
+      if (r.checked) { lsScale = r.value; renderLandscape(); }
+    }));
     $('#reset').addEventListener('click', () => { f = defaults(); tokens = []; defaultSort(); syncControls(); update(); $('#copystatus').textContent = ''; });
     $('#copy').addEventListener('click', copyTable);
 
@@ -528,10 +727,11 @@
     update();
     renderDetail();
 
-    let lastW = 0;
+    let lastW = 0, lastLsW = 0;
     new ResizeObserver(debounce(() => {
-      const w = $('#hist').clientWidth, cw = $('#curves').clientWidth;
+      const w = $('#hist').clientWidth, cw = $('#curves').clientWidth, lw = $('#landscape').clientWidth;
       if (w !== lastW) { lastW = w; renderHist(); }
+      if (lw !== lastLsW) { lastLsW = lw; renderLandscape(); }
       if (tc && cw && !$('#curves svg')) renderCurves();
       else if (tc && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
     }, 120)).observe(document.body);

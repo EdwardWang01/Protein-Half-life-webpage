@@ -121,6 +121,34 @@
     </div>
   </section>
 
+  <section class="card landscape" aria-label="All proteins ranked by half-life">
+    <div class="ls-head">
+      <div>
+        <h2>Every protein, ranked by half-life</h2>
+        <p class="ls-sub">Each point is one protein, ordered from shortest to longest half-life. Only proteins with a fitted half-life appear. The cell-line buttons and “Hide isoform entries” apply here; the “Show” and half-life-range filters do not.</p>
+      </div>
+      <div class="ls-opts">
+        <fieldset class="field">
+          <legend>Curve</legend>
+          <div class="seg" role="radiogroup" aria-label="Curve">
+            <label><input type="radio" name="lsmode" value="lines" checked><span>By cell line</span></label>
+            <label><input type="radio" name="lsmode" value="combined"><span>Combined</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>Half-life axis</legend>
+          <div class="seg" role="radiogroup" aria-label="Half-life axis">
+            <label><input type="radio" name="lsscale" value="log" checked><span>Log</span></label>
+            <label><input type="radio" name="lsscale" value="linear"><span>Linear</span></label>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+    <div class="ls-legend" id="ls-legend"></div>
+    <div class="ls-wrap" id="ls-wrap"><div id="landscape"></div></div>
+    <p class="ls-note" id="ls-note"></p>
+  </section>
+
   <div class="main">
     <section class="card tablecard" aria-label="Results">
       <div class="tablescroll"><table class="data" id="grid"></table></div>
