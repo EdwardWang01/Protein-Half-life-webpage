@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-A static site showing proteome-wide protein half-lives (Li et al. 2021, cycloheximide
-chase, four human cell lines). No backend, no build step. Published with GitHub Pages at
+A static site showing proteome-wide protein half-lives from two studies: Li et al. 2021
+(cycloheximide chase, four human cell lines) and Zecha et al. 2018 (pulsed SILAC, HeLa). No backend, no build step. Published with GitHub Pages at
 https://edwardwang01.github.io/Protein-Half-life-webpage/
 
 `README.md` explains the data and the pipeline. `docs/PROJECT-NOTES.md` carries the
@@ -12,8 +12,8 @@ easy to break.
 
 ```
 index.html  style.css  app.js        the whole site
-data/   measurements.csv, go.json    loaded on open
-        tc/NN.json, fn/NN.json       32 shards each, fetched per protein
+data/   measurements.csv (Li), zecha2018.csv, go.json    loaded on open
+        tc/ (Li), tcz/ (Zecha), fn/                      32 shards each, per protein
 pipeline/                            SQLite schema, loaders, validation, exporters
 pipeline/source/                     the paper's XLSX tables + SOURCE.md provenance
 ```
@@ -26,19 +26,27 @@ accession, mod 32. Change one copy and the page silently fetches the wrong file.
 no way to share it between Python and JavaScript on a static site.
 
 **Never average across studies, methods or cell lines.** Every value stays tied to its
-study and sample. This is the point of the schema, not a detail.
+study and sample. This is the point of the schema, not a detail. On the page that means the
+"Shortest" column, the combined curve, ranks and gene ontology medians stay within one study.
+
+**"Short-lived" is Li 2021's category.** Zecha defines none, so `is_short_lived` is NULL there.
+Do not apply the 8 h cutoff to it.
+
+**Zecha's `T1/2` and `T50%` are different quantities.** `T1/2` has cell division subtracted and is
+the half-life shown; `T50%` (`label_half_time_hours`) does not. 'inf.' is published data with its
+own status, `half_life_infinite`, not a missing value.
 
 **`quantified_no_half_life` is a real result**, distinct from missing data and from "long
 lived". Do not filter it away silently or fold it into nulls. TP53 in HEK293T is the
 worked example.
 
-**Steps 1–3 of the pipeline are byte-reproducible** — `measurements.csv` and `data/tc/`
+**The Li steps of the pipeline are byte-reproducible** — `measurements.csv` and `data/tc/`
 must rebuild identically; check with `git hash-object`. `data/fn/` is *not*: it comes from
 UniProt, which re-releases every eight weeks.
 
 **All text from data reaches the DOM through `textContent`**, never `innerHTML`.
 
-**Colour means one thing each**: the four cell lines have fixed hues, red (`--hit`) marks
+**Colour means one thing each**: the five cell lines have fixed hues, red (`--hit`) marks
 what the viewer searched or selected, violet (`--go`) marks gene ontology members.
 
 **`halflife.db` is not tracked** (31 MB, fully derived). `.gitignore` covers `*.db`.
@@ -79,9 +87,15 @@ ways.
 
 ```powershell
 python -I pipeline/load_li2021.py pipeline/schema.sql pipeline/source/NIHMS1747401-supplement-Table_S1.xlsx pipeline/source/NIHMS1747401-supplement-Table_S2.xlsx halflife.db
+python -I pipeline/extract_zecha2018_curves.py supp_RA118.000583_134915_1_supp_65959_p3f7xm.xlsx zecha_curves.csv
+python -I pipeline/load_zecha2018.py halflife.db supp_RA118.000583_134915_1_supp_65961_p3f7xq.xlsx zecha_curves.csv
 python -I pipeline/validate_li2021.py halflife.db
+python -I pipeline/validate_zecha2018.py halflife.db
 python -I pipeline/export_web.py halflife.db data
 ```
 
-Step 2 must print `30/30 checks passed`. The gene ontology and UniProt steps are optional
+The validators must print `30/30` and `20/20 checks passed`. The Li loader deletes the database, so
+Zecha always loads after it. The two Zecha tables are not in the repository (see `SOURCE.md`);
+without them, skip those lines and the Li files still rebuild. The extract takes a minute or two
+and only needs running once. The gene ontology and UniProt steps are optional
 and need downloads described in `pipeline/source/SOURCE.md`.

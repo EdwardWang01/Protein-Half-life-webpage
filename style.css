@@ -1,6 +1,6 @@
 /* Protein half-life explorer
    Layout idea: a calm, document-like tool. One neutral ink for chrome and selection, so the only hues on
-   the page are the four cell lines (U2OS, HEK293T, HCT116, RPE1). Colour means "which cell line", with one
+   the page are the five cell lines (U2OS, HEK293T, HCT116, RPE1, HeLa). Colour means "which cell line", with one
    deliberate exception: red (--hit) on the ranked curve marks what the viewer searched for or selected. */
 :root {
   color-scheme: light;
@@ -19,6 +19,7 @@
   --c-HEK293T: #f47230;
   --c-HCT116: #00b894;
   --c-RPE1: #f2a600;
+  --c-HeLa: #7c8a00;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -41,6 +42,7 @@
     --c-HEK293T: #e76624;
     --c-HCT116: #00a888;
     --c-RPE1: #d28e05;
+    --c-HeLa: #a3b52c;
     --shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
   }
 }
@@ -61,6 +63,7 @@
   --c-HEK293T: #e76624;
   --c-HCT116: #00a888;
   --c-RPE1: #d28e05;
+  --c-HeLa: #a3b52c;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -136,7 +139,7 @@ input[type="search"] { width: min(340px, 100%); }
 .ls-head { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: flex-start; justify-content: space-between; }
 .ls-head h2 { margin-bottom: 4px; }
 .ls-sub { font-size: 13px; color: var(--ink-2); max-width: 62ch; text-wrap: pretty; }
-.ls-opts { display: flex; gap: 18px; flex: none; }
+.ls-opts { display: flex; flex-wrap: wrap; gap: 10px 18px; min-width: 0; }
 .ls-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; color: var(--ink-2); margin: 12px 0 2px; }
 .ls-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ls-legend i { width: 14px; border-top: 2.5px solid var(--c); flex: none; }
@@ -149,7 +152,7 @@ svg .gorug { stroke: var(--go); stroke-width: 1.5; opacity: 0.75; }
 svg .markhalo { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: 0.8; }
 .tip .sub { color: var(--ink-2); margin-top: 3px; font-size: 12px; }
 .field .hint { font-size: 12px; color: var(--ink-2); }
-.ls-opts #lsmode { max-width: 260px; }
+.ls-opts #lsmode { max-width: min(260px, 100%); }
 .ls-wrap { position: relative; min-width: 0; }
 .ls-note { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; min-height: 1.2em; text-wrap: pretty; }
 .ls-note b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -243,6 +246,22 @@ details.vals table { width: 100%; margin-top: 8px; border-collapse: collapse; fo
 details.vals th, details.vals td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
 details.vals th:first-child, details.vals td:first-child { text-align: left; }
 
+/* ---------- two studies ---------- */
+table.data thead tr.studies th, table.data thead tr.studies td { height: 46px; line-height: 1.3; border-bottom: 0; padding-top: 6px; }
+tr.studies th b { display: block; color: var(--ink); font-size: 13px; }
+tr.studies th span { font-weight: 400; font-size: 12px; }
+table.data th.first, table.data td.first { border-left: 1px solid var(--axis); }
+tr.studies th.first { text-align: right; }
+.study { display: grid; gap: 12px; min-width: 0; border-top: 1px solid var(--axis); padding-top: 12px; }
+.study > div { display: grid; gap: 12px; min-width: 0; }
+.study h3 span { font-weight: 400; color: var(--ink-2); }
+.study .readings li:first-child { border-top: 0; padding-top: 0; }
+.study .absent-note, .compare { font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
+.curve-legend i.dash { border-top-style: dashed; }
+.curve-legend i.dash::after { background: var(--surface); box-shadow: inset 0 0 0 2px var(--c); }
+.tip .r.dash i { border-top-style: dashed; }
+select:disabled { opacity: 0.6; }
+
 /* ---------- about ---------- */
 .about { padding: 20px 22px; margin-bottom: 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; }
 .about h2 { margin-bottom: 6px; }
@@ -252,6 +271,12 @@ details.vals th:first-child, details.vals td:first-child { text-align: left; }
 .about dt { font-weight: 600; }
 .about dd { margin: 0; color: var(--ink-2); }
 footer { padding-bottom: 36px; font-size: 13px; color: var(--ink-2); }
+
+/* Two studies make the panel taller than the window. While it is sticky it scrolls on its own;
+   otherwise its lower half would be out of reach beside a long table. */
+@media (min-width: 1081px) {
+  .detail { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: auto; }
+}
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 1080px) {

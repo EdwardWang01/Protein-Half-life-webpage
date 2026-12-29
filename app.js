@@ -1,13 +1,20 @@
 'use strict';
-/* Protein half-life explorer. Data: data/measurements.csv (one row per protein x cell line),
-   loaded up front; data/tc/NN.json (16 values per measurement) and data/fn/NN.json (protein
-   descriptions) fetched a shard at a time as proteins are selected; data/go.json for the
-   ontology. All text from data goes in through textContent. */
+/* Protein half-life explorer. Two studies, never averaged or ranked together.
+   Loaded up front: data/measurements.csv (Li 2021, one row per protein x cell line) and
+   data/zecha2018.csv (Zecha 2018, one row per protein group in HeLa). Fetched a shard at a time as
+   proteins are selected: data/tc/NN.json (Li time courses), data/tcz/NN.json (Zecha label curves)
+   and data/fn/NN.json (protein descriptions). data/go.json holds the ontology. All text from data goes in through textContent. */
 (() => {
-  const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1'];
+  // The first N_LI samples are Li 2021; the last is Zecha 2018. A row's `cells` follows this order.
+  const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1', 'HeLa'];
+  const N_LI = 4, HELA = 4;
+  const LI_LINES = LINES.slice(0, N_LI);
+  const studyOf = line => (line === HELA ? 'Zecha 2018' : 'Li 2021');
   const TP = [0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 8]; // hours for each of the 16 channels
   const TIMES = [0, 1, 2, 4, 6, 8];
-  const CUTOFF = 8;
+  const CUTOFF = 8;                                  // Li 2021's short-lived cutoff; Zecha defines none
+  const Z_TIMES = [0, 1, 3, 6, 10, 16, 24, 34, 48];  // Zecha 2018 pulse times
+  const Z_END = 48;
   const DEFAULT_SELECTION = 'P04637'; // TP53: shows short-lived, stabilised and undetected cases at once
   const NS = 'http://www.w3.org/2000/svg';
 
@@ -24,15 +31,16 @@
     if (text !== undefined) n.textContent = text;
     return n;
   };
-  const fmtHl = v => (v < 1 ? v.toFixed(2) : v.toFixed(1));
+  // Infinity is published data in Zecha 2018, not an error; see reading() and zReading().
+  const fmtHl = v => (v === Infinity ? '∞' : v < 1 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US'));
   const pct = v => Math.round(v * 100) + '%';
   const nf = n => n.toLocaleString('en-US');
   const median = a => { const s = a.slice().sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
 
   // ---------- state ----------
-  // `lines` is kept in the filter state and is always all four: the per-cell-line buttons were
+  // `lines` is kept in the filter state and is always all of them: the per-cell-line buttons were
   // removed from the page, and the ranked curve's own menu is now the only cell-line control.
-  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], noIso: false });
+  const defaults = () => ({ mode: 'wide', q: '', lines: LINES.map(() => true), noIso: false });
   let f = defaults();
   let sort = { key: 'minhl', dir: 1 };
   let page = 0, pageSize = 25;
@@ -47,6 +55,7 @@
   // The hash is duplicated in pipeline/export_web.py and pipeline/build_function.py.
   const SHARDS = 32;
   const tc = new Map();           // measurement id -> 16 values
+  const tcz = new Map();          // Zecha measurement id -> [protein group, loss[][], gain[][]]
   const fn = new Map();           // base accession -> [name, blurb]
   const shardState = new Map();   // "tc:7" / "fn:7" -> Promise, or true once merged
 
@@ -62,12 +71,13 @@
   function loadShard(kind, base) {
     const n = shardOf(base), key = kind + ':' + n;
     const have = shardState.get(key);
-    if (have) return have === true ? Promise.resolve(true) : have;
+    if (have && have !== 'failed') return have === true ? Promise.resolve(true) : have;
     const name = String(n).padStart(2, '0');
     const p = fetch(`data/${kind}/${name}.json`)
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(d => {
         if (kind === 'tc') for (const rec of d) tc.set(rec[0], rec.slice(1));
+        else if (kind === 'tcz') for (const rec of d) tcz.set(rec[0], rec.slice(1));
         else for (const acc of Object.keys(d)) fn.set(acc, d[acc]);
         shardState.set(key, true);
         return true;
@@ -84,12 +94,17 @@
   async function load() {
     const grid = $('#grid');
     grid.replaceChildren();
-    const msg = h('caption', 'empty', 'Loading 36,021 measurements…');
+    const msg = h('caption', 'empty', 'Loading half-lives from two studies…');
     grid.append(msg);
     try {
-      const res = await fetch('data/measurements.csv');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      parse(await res.text());
+      const texts = await Promise.all(['data/measurements.csv', 'data/zecha2018.csv'].map(async url => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      }));
+      parse(texts[0]);
+      parseZecha(texts[1]);
+      ROWS = Array.from(byAcc.values());
     } catch (e) {
       msg.textContent = 'The data could not be loaded (' + e.message + '). Reload the page to try again.';
       return;
@@ -105,6 +120,23 @@
     });
   }
 
+  function rowFor(acc, gene) {
+    let r = byAcc.get(acc);
+    if (!r) {
+      const base = acc.replace(/-\d+$/, '');
+      r = { acc, base, gene, names: [], iso: base !== acc, cells: LINES.map(() => null), nsl: 0 };
+      byAcc.set(acc, r);
+      if (!byBase.has(base)) byBase.set(base, []);
+      byBase.get(base).push(acc);
+    }
+    if (!r.gene && gene) r.gene = gene;
+    return r;
+  }
+  const hasLi = r => r.cells.some((m, i) => m && i < N_LI);
+  // The studies used UniProt releases four years apart, so one protein can carry two gene symbols.
+  // Li's is displayed; a search matches either.
+  const matches = (r, t) => r.gene.toLowerCase().startsWith(t) || r.acc.toLowerCase().startsWith(t) || r.names.some(n => n.startsWith(t));
+
   function parse(text) {
     const lines = text.split('\n');
     lines.shift();
@@ -116,19 +148,27 @@
         hl: p[4] === '' ? null : +p[4], r2: p[5] === '' ? null : +p[5], model: p[6],
         sl: p[7] === '1', npep: p[8] === '' ? null : +p[8], rem8: p[9] === '' ? null : +p[9],
       };
-      let r = byAcc.get(m.acc);
-      if (!r) {
-        const base = m.acc.replace(/-\d+$/, '');
-        r = { acc: m.acc, base, gene: m.gene, iso: base !== m.acc, cells: [null, null, null, null], nsl: 0 };
-        byAcc.set(m.acc, r);
-        if (!byBase.has(base)) byBase.set(base, []);
-        byBase.get(base).push(m.acc);
-      }
-      if (!r.gene && m.gene) r.gene = m.gene;
+      const r = rowFor(m.acc, m.gene);
       r.cells[m.line] = m;
       if (m.sl) r.nsl++;
     }
-    ROWS = Array.from(byAcc.values());
+  }
+
+  function parseZecha(text) {
+    const lines = text.split('\n');
+    lines.shift();
+    for (const ln of lines) {
+      if (!ln) continue;
+      const p = ln.split(','), genes = p[1] ? p[1].split(';') : [];
+      const m = {
+        id: +p[0], gene: genes[0] || '', acc: p[2], line: HELA, hl: p[3] === 'inf' ? Infinity : +p[3],
+        t50: +p[4], npep: +p[5], ncurve: +p[6], nrep: +p[7], mixed: p[8].includes('m'), contam: p[8].includes('c'),
+        r2: null, model: '', sl: false, rem8: null,
+      };
+      const r = rowFor(m.acc, m.gene);
+      r.cells[HELA] = m;
+      r.names = genes.map(g => g.toLowerCase());
+    }
   }
 
   // ---------- filtering and sorting ----------
@@ -141,15 +181,12 @@
   function passesRow(r) {
     if (f.noIso && r.iso) return false;
     if (goSet && !goSet.has(r.base)) return false;
-    if (tokens.length) {
-      const g = r.gene.toLowerCase(), a = r.acc.toLowerCase();
-      if (!tokens.some(t => g.startsWith(t) || a.startsWith(t))) return false;
-    }
+    if (tokens.length && !tokens.some(t => matches(r, t))) return false;
     return true;
   }
-  function minHl(r) {
+  function minHl(r) {   // within Li 2021 only: a minimum across studies would compare two methods
     let best = null;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < N_LI; i++) {
       const m = r.cells[i];
       if (f.lines[i] && m && m.hl !== null && (best === null || m.hl < best)) best = m.hl;
     }
@@ -161,7 +198,7 @@
         case 'gene': return item.gene ? item.gene.toLowerCase() : null;
         case 'acc': return item.acc;
         case 'minhl': return minHl(item);
-        case 'nsl': return item.nsl;
+        case 'nsl': return hasLi(item) ? item.nsl : null;
         default: { const m = item.cells[+key]; return m ? m.hl : null; }
       }
     }
@@ -169,6 +206,7 @@
       case 'gene': return item.gene ? item.gene.toLowerCase() : null;
       case 'acc': return item.acc;
       case 'line': return item.line;
+      case 'study': return studyOf(item.line);
       case 'model': return item.model || null;
       default: return item[key];
     }
@@ -179,13 +217,13 @@
       if (!passesRow(r)) continue;
       if (f.mode === 'wide') {
         let any = false;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < LINES.length; i++) {
           const m = r.cells[i];
           if (m && passesMeas(m)) { any = true; }
         }
         if (any) view.push(r);
       } else {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < LINES.length; i++) {
           const m = r.cells[i];
           if (m && passesMeas(m)) view.push(m);
         }
@@ -207,6 +245,18 @@
   function hlNode(m) {
     if (!m) { const s = h('span', 'absent', '·'); s.title = 'Not detected in this cell line'; return s; }
     if (m.hl === null) { const s = h('span', 'none', 'none'); s.title = 'Detected, no half-life fitted'; return s; }
+    if (m.line === HELA) {
+      if (m.hl === Infinity) {
+        const s = h('span', 'none', '∞');
+        s.title = 'Published as infinite: the label was replaced no faster than the cells divided';
+        return s;
+      }
+      const s = h('span', 'hl'), long = m.hl > Z_END;
+      if (long) s.append(h('i', 'dot ring'));
+      s.append(document.createTextNode(fmtHl(m.hl)));
+      s.title = long ? 'Half-life longer than the 48 h experiment' : 'Half-life within the 48 h experiment';
+      return s;
+    }
     const s = h('span', 'hl' + (m.sl ? ' sl' : ''));
     s.append(h('i', 'dot ' + (m.sl ? 'filled' : 'ring')), document.createTextNode(fmtHl(m.hl)));
     s.title = m.sl ? 'Short-lived (8 h or less)' : 'Half-life above 8 h, extrapolated beyond the measured window';
@@ -215,13 +265,14 @@
   function columns() {
     if (f.mode === 'wide') {
       const cols = [{ key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }];
-      LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
+      LI_LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
       cols.push({ key: 'minhl', label: 'Shortest', num: true });
       cols.push({ key: 'nsl', label: 'Short-lived', num: true });
+      cols.push({ key: String(HELA), label: LINES[HELA], line: HELA, num: true, first: true });
       return cols;
     }
     return [
-      { key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }, { key: 'line', label: 'Cell line' },
+      { key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }, { key: 'study', label: 'Study' }, { key: 'line', label: 'Cell line' },
       { key: 'hl', label: 'Half-life (h)', num: true }, { key: 'rem8', label: 'Signal left at 8 h', num: true },
       { key: 'r2', label: 'R²', num: true }, { key: 'model', label: 'Fit' }, { key: 'npep', label: 'Peptides', num: true },
     ];
@@ -239,8 +290,20 @@
     grid.replaceChildren();
     const cols = columns();
     const thead = h('thead'), trh = h('tr');
+    if (f.mode === 'wide') {
+      // Which study a number comes from, and by what method, sits on the table itself.
+      const top = h('tr', 'studies');
+      const blank = h('td'); blank.colSpan = 2; top.append(blank);
+      const group = (span, name, method, cls) => {
+        const th = h('th', cls); th.colSpan = span; th.scope = 'colgroup';
+        th.append(h('b', '', name), h('span', '', method)); top.append(th);
+      };
+      group(cols.length - 3, 'Li 2021', 'cycloheximide chase, 8 h', '');
+      group(1, 'Zecha 2018', 'pulsed SILAC, 48 h', 'first');
+      thead.append(top);
+    }
     for (const c of cols) {
-      const th = h('th', c.num ? 'num' : '');
+      const th = h('th', (c.num ? 'num' : '') + (c.first ? ' first' : ''));
       th.scope = 'col';
       if (sort.key === c.key) th.setAttribute('aria-sort', sort.dir === 1 ? 'ascending' : 'descending');
       const b = h('button', 'sortbtn');
@@ -272,7 +335,7 @@
       tr.append(geneCell(item));
       tr.append(h('td', 'acc', acc));
       if (f.mode === 'wide') {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < N_LI; i++) {
           if (!f.lines[i]) continue;
           const m = item.cells[i];
           const td = h('td', 'num' + (m && !passesMeas(m) ? ' dim' : ''));
@@ -280,8 +343,10 @@
         }
         const mh = minHl(item);
         tr.append(h('td', 'num', mh === null ? '' : fmtHl(mh)));
-        tr.append(h('td', 'num', item.nsl + ' of 4'));
+        tr.append(h('td', 'num', hasLi(item) ? item.nsl + ' of 4' : ''));
+        const tz = h('td', 'num first'); tz.append(hlNode(item.cells[HELA])); tr.append(tz);
       } else {
+        tr.append(h('td', 'muted', studyOf(item.line)));
         const td = h('td'); const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${LINES[item.line]})`);
         td.append(sw, document.createTextNode(LINES[item.line])); tr.append(td);
         const t1 = h('td', 'num'); t1.append(hlNode(item)); tr.append(t1);
@@ -319,7 +384,8 @@
   // ---------- landscape: every protein ranked by half-life ----------
   // One curve per cell line (or one combined curve), x = rank as a percentage of the proteins
   // in that curve, y = half-life. Searched proteins are marked in red on top of the curves.
-  let lsMode = 'lines', lsScale = 'log';
+  // One study at a time: ranks and medians that mixed two methods would mean nothing.
+  let lsStudy = 'li', lsMode = 'lines', lsScale = 'log';
   let goData = null, goTerm = '', goSet = null, goLabel = '';
 
   function setGoTerm(id) {
@@ -357,8 +423,13 @@
     // Only cell lines that are switched on are offered, so the curve control and the
     // cell-line buttons can never disagree about what exists.
     const sel = $('#lsmode');
+    sel.disabled = lsStudy === 'zecha';
+    if (lsStudy === 'zecha') {     // one sample, so nothing to choose; lsMode keeps Li's setting
+      sel.replaceChildren(h('option', '', 'HeLa'));
+      return;
+    }
     if (lsMode !== 'lines' && lsMode !== 'combined' && !f.lines[LINES.indexOf(lsMode)]) lsMode = 'lines';
-    const on = LINES.filter((n, i) => f.lines[i]);
+    const on = LI_LINES.filter((n, i) => f.lines[i]);
     sel.replaceChildren();
     const add = (value, text) => { const o = h('option', '', text); o.value = value; sel.append(o); };
     add('lines', on.length > 1 ? `Separate curve per cell line (${on.length})` : `${on[0]} only`);
@@ -372,25 +443,33 @@
 
   function lsSeries() {
     const out = [];
-    if (lsMode === 'combined') {
+    if (lsStudy === 'zecha') {
+      const pts = [];
+      for (const r of ROWS) {
+        const m = r.cells[HELA];
+        if (m && m.hl !== Infinity && !(f.noIso && r.iso)) pts.push({ r, acc: r.acc, base: r.base, gene: r.gene, hl: m.hl, n: 1 });
+      }
+      pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
+      out.push({ name: 'HeLa', label: 'HeLa, Zecha 2018', pts });
+    } else if (lsMode === 'combined') {
       const pts = [];
       for (const r of ROWS) {
         if (f.noIso && r.iso) continue;
         const hs = [];
-        for (let i = 0; i < 4; i++) { const m = r.cells[i]; if (f.lines[i] && m && m.hl !== null) hs.push(m.hl); }
-        if (hs.length) pts.push({ acc: r.acc, base: r.base, gene: r.gene, hl: median(hs), n: hs.length });
+        for (let i = 0; i < N_LI; i++) { const m = r.cells[i]; if (f.lines[i] && m && m.hl !== null) hs.push(m.hl); }
+        if (hs.length) pts.push({ r, acc: r.acc, base: r.base, gene: r.gene, hl: median(hs), n: hs.length });
       }
       pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
       out.push({ name: null, label: 'All selected cell lines', pts });
     } else {
-      LINES.forEach((n, i) => {
+      LI_LINES.forEach((n, i) => {
         if (!f.lines[i]) return;
         if (lsMode !== 'lines' && lsMode !== n) return;   // a single cell line was chosen
         const pts = [];
         for (const r of ROWS) {
           if (f.noIso && r.iso) continue;
           const m = r.cells[i];
-          if (m && m.hl !== null) pts.push({ acc: r.acc, base: r.base, gene: r.gene, hl: m.hl, n: 1 });
+          if (m && m.hl !== null) pts.push({ r, acc: r.acc, base: r.base, gene: r.gene, hl: m.hl, n: 1 });
         }
         pts.sort((a, b) => a.hl - b.hl || (a.acc < b.acc ? -1 : 1));
         out.push({ name: n, label: n, pts });
@@ -406,8 +485,7 @@
       const n = s.pts.length;
       if (!n) continue;
       s.pts.forEach((p, k) => {
-        const g = (p.gene || '').toLowerCase(), a = p.acc.toLowerCase();
-        const searched = tokens.length && tokens.some(t => g.startsWith(t) || a.startsWith(t));
+        const searched = tokens.length && tokens.some(t => matches(p.r, t));
         if (searched || (!tokens.length && p.acc === selected)) {
           hits.push({ s, p, pctX: n === 1 ? 50 : (k / (n - 1)) * 100, rank: k + 1, total: n, searched });
         }
@@ -444,8 +522,12 @@
     series.forEach(s => { lo = Math.min(lo, s.pts[0].hl); hi = Math.max(hi, s.pts[s.pts.length - 1].hl); });
     const useLog = lsScale === 'log';
     const y0 = useLog ? Math.log10(Math.max(0.1, lo * 0.9)) : 0;
-    const y1 = useLog ? Math.log10(hi * 1.1) : Math.ceil(hi / 5) * 5;
-    const y = v => mg.t + ph - ((useLog ? Math.log10(Math.max(v, 0.1)) : v) - y0) / (y1 - y0) * ph;
+    // A handful of Zecha's half-lives run to thousands of hours and would flatten a linear axis, so
+    // that axis stops at the 99th percentile; points beyond sit on the top edge and the note says so.
+    const zecha = lsStudy === 'zecha';
+    const cap = zecha && !useLog ? Math.ceil(series[0].pts[Math.floor(series[0].pts.length * 0.99)].hl / 50) * 50 : Infinity;
+    const y1 = useLog ? Math.log10(hi * 1.1) : cap !== Infinity ? cap : Math.ceil(hi / 5) * 5;
+    const y = v => mg.t + ph - ((useLog ? Math.log10(Math.max(v, 0.1)) : Math.min(v, cap)) - y0) / (y1 - y0) * ph;
     const x = pc => mg.l + (pc / 100) * pw;
 
     const svg = svgEl('svg', {
@@ -454,12 +536,12 @@
     }, box);
 
     const ticks = useLog
-      ? [0.25, 0.5, 1, 2, 4, 8, 16, 32].filter(v => v >= Math.pow(10, y0) && v <= Math.pow(10, y1))
+      ? (zecha ? [0.25, 1, 4, 16, 64, 256, 1024, 4096] : [0.25, 0.5, 1, 2, 4, 8, 16, 32]).filter(v => v >= Math.pow(10, y0) && v <= Math.pow(10, y1))
       : Array.from({ length: 6 }, (_, i) => (y1 / 5) * i);
     for (const v of ticks) {
       svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v), class: v === 0 ? 'ax' : 'gr' }, svg);
       const t = svgEl('text', { x: mg.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, svg);
-      t.textContent = v >= 1 ? String(v) : String(v);
+      t.textContent = nf(v);
     }
     for (let pc = 0; pc <= 100; pc += 25) {
       const t = svgEl('text', { x: x(pc), y: H - mg.b + 18, 'text-anchor': 'middle' }, svg);
@@ -470,10 +552,12 @@
     const yt = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(13 ${mg.t + ph / 2}) rotate(-90)` }, svg);
     yt.textContent = 'Half-life (hours)' + (useLog ? ', log scale' : '');
 
-    if (CUTOFF <= Math.pow(10, y1) || !useLog) {
-      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(CUTOFF), y2: y(CUTOFF), class: 'ref' }, svg);
-      const rl = svgEl('text', { x: W - mg.r, y: y(CUTOFF) - 6, 'text-anchor': 'end' }, svg);
-      rl.textContent = '8 h: the study’s short-lived cutoff';
+    const refAt = zecha ? Z_END : CUTOFF;
+    if (refAt <= Math.pow(10, y1) || !useLog) {
+      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(refAt), y2: y(refAt), class: 'ref' }, svg);
+      // Zecha's curve crosses 48 h towards the right, so its label goes on the empty left.
+      const rl = svgEl('text', { x: zecha ? mg.l + 6 : W - mg.r, y: y(refAt) - 6, 'text-anchor': zecha ? 'start' : 'end' }, svg);
+      rl.textContent = zecha ? '48 h: end of the experiment' : '8 h: the study’s short-lived cutoff';
     }
 
     // Curves. Thinned to at most one point per horizontal pixel: the shape is identical and
@@ -634,6 +718,7 @@
           dir === 'the same' ? document.createTextNode('') : h('b', '', fmtHl(ma) + ' h'),
           document.createTextNode('. '),
         );
+        if (zecha) gp.append(document.createTextNode('Terms list only proteins with a fitted half-life in Li 2021, so other members measured in HeLa are not marked. '));
       } else {
         gp.append(h('b', '', goLabel), document.createTextNode(': none of its proteins have a fitted half-life in the selected cell lines. '));
       }
@@ -655,7 +740,7 @@
         parts.push(`${g}: ${bits.join('; ')}`);
       }
       note.append(h('b', '', parts.length === 1 ? '' : nf(parts.length) + ' proteins marked. '), document.createTextNode(parts.join(' · ')));
-      const missed = tokens.filter(t => !hits.some(ht => (ht.p.gene || '').toLowerCase().startsWith(t) || ht.p.acc.toLowerCase().startsWith(t)));
+      const missed = tokens.filter(t => !hits.some(ht => matches(ht.p.r, t)));
       if (missed.length) {
         note.append(document.createTextNode(` · No fitted half-life in the selected cell lines for ${missed.join(', ').toUpperCase()}, so nothing is marked for it.`));
       }
@@ -663,6 +748,15 @@
       note.append(h('b', '', nf(hits.length)), document.createTextNode(' points marked in red. Narrow the search to see labels.'));
     } else {
       note.append(document.createTextNode('Search for a gene or UniProt ID above to mark it in red, or click a row in the table.'));
+    }
+    if (zecha) {
+      if (note.textContent && !/[.] ?$/.test(note.textContent)) note.append(document.createTextNode('.'));
+      const inf = ROWS.filter(r => r.cells[HELA] && r.cells[HELA].hl === Infinity && !(f.noIso && r.iso));
+      const over = series[0].pts.filter(p => p.hl > cap).length;
+      const mine = tokens.length ? inf.filter(r => tokens.some(t => matches(r, t))) : [];
+      if (mine.length && mine.length <= 10) note.append(document.createTextNode(` ${mine.map(r => r.gene || r.acc).join(', ')}: published as infinite, so not on the curve.`));
+      note.append(document.createTextNode(` ${nf(inf.length)} proteins with a half-life published as infinite are not drawn.`
+        + (over ? ` ${nf(over)} above ${nf(cap)} h sit on the top edge; the log axis shows them in place.` : '')));
     }
   }
 
@@ -717,6 +811,9 @@
     if (!shardReady('tc', r.base)) {
       loadShard('tc', r.base).then(() => { if (token === detailToken) renderCurves(); });
     }
+    if (!shardReady('tcz', r.base)) {
+      loadShard('tcz', r.base).then(() => { if (token === detailToken) renderZecha(); });
+    }
     if (!shardReady('fn', r.base)) {
       loadShard('fn', r.base).then(() => { if (token === detailToken) renderFunc(r); });
     }
@@ -725,7 +822,7 @@
     const sub = $('#d-sub'); sub.replaceChildren();
     const a = h('a', 'mono', r.acc); a.href = 'https://www.uniprot.org/uniprotkb/' + r.base + '/entry';
     const nDet = r.cells.filter(Boolean).length;
-    sub.append(document.createTextNode('UniProt '), a, document.createTextNode(` · detected in ${nDet} of 4 cell lines`));
+    sub.append(document.createTextNode('UniProt '), a, document.createTextNode(` · detected in ${nDet} of ${LINES.length} cell lines`));
     renderFunc(r);
 
     const sib = $('#d-sib'); sib.replaceChildren();
@@ -736,10 +833,14 @@
       others.forEach(x => { const b = h('button', '', x); b.type = 'button'; b.addEventListener('click', () => choose(x, false)); sib.append(b); });
     }
     const lg = $('#d-legend'); lg.replaceChildren();
-    LINES.forEach((n, i) => { if (!r.cells[i]) return; const s = h('span'); s.style.setProperty('--c', `var(--c-${n})`); s.append(h('i'), document.createTextNode(n)); lg.append(s); });
+    const li = hasLi(r);
+    $('#d-li-none').hidden = li;
+    $('#d-li').hidden = !li;
+    $('#d-compare').hidden = !(li && r.cells[HELA]);
+    LI_LINES.forEach((n, i) => { if (!r.cells[i]) return; const s = h('span'); s.style.setProperty('--c', `var(--c-${n})`); s.append(h('i'), document.createTextNode(n)); lg.append(s); });
 
     const ul = $('#d-readings'); ul.replaceChildren();
-    LINES.forEach((n, i) => {
+    LI_LINES.forEach((n, i) => {
       const m = r.cells[i], rd = reading(m);
       const li = h('li'), nm = h('span', 'nm'); const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${n})`);
       nm.append(sw, document.createTextNode(n));
@@ -750,49 +851,104 @@
       ul.append(li);
     });
     renderCurves();
+    renderZecha();
+  }
+  function curvesWaiting(box, kind, base) {
+    const state = shardState.get(kind + ':' + shardOf(base));
+    if (state === true) return false;
+    box.append(h('p', 'muted', state === 'failed'
+      ? 'The curves could not be loaded. Reload the page to try again.'
+      : 'Loading curves…'));
+    return true;
   }
   function renderCurves() {
-    const box = $('#curves');
-    box.replaceChildren();
+    const box = $('#curves'), vals = $('#d-vals');
+    box.replaceChildren(); vals.replaceChildren();
     const r = byAcc.get(selected);
-    const state = shardState.get('tc:' + shardOf(r.base));
-    if (state !== true) {
-      box.append(h('p', 'muted', state === 'failed'
-        ? 'The decay curves could not be loaded. Reload the page to try again.'
-        : 'Loading decay curves…'));
-      return;
-    }
+    if (!hasLi(r) || curvesWaiting(box, 'tc', r.base)) return;
     const series = [];
-    LINES.forEach((n, i) => {
+    LI_LINES.forEach((n, i) => {
       const m = r.cells[i], v = m && tc.get(m.id);
-      if (v) series.push({ i, n, m, pts: TIMES.map(t => stat(v, t)) });
+      if (v) series.push({ n, color: `var(--c-${n})`, pts: TIMES.map(t => stat(v, t)) });
     });
-    const vals = $('#d-vals'); vals.replaceChildren();
+    drawChart(box, vals, series, {
+      times: TIMES, ticks: TIMES, xLabel: 'Hours in cycloheximide', yLabel: 'Signal left (% of 0 h)', half: '50%: one half-life', first: 'Cell line',
+      aria: 'Decay curves: signal remaining over 8 hours of cycloheximide.',
+    });
+  }
+
+  // Zecha 2018: one reading and two label curves. The curves show label replacement, which includes
+  // dilution by cell division; the published half-life has that taken out, so it is always longer
+  // than where the curves cross 50%. The wording here has to keep the two apart.
+  function zReading(m) {
+    const t50 = `Half the label was replaced in ${fmtHl(m.t50)} h`;
+    if (m.hl === Infinity) return { val: '∞', txt: `Published as infinite. ${t50}, no faster than the cells were dividing, so no degradation could be measured.` };
+    return { val: fmtHl(m.hl) + ' h', txt: `Half-life after allowing for cell division. ${t50}.${m.hl > Z_END ? ' This is longer than the 48 h experiment, so it is less certain.' : ''}` };
+  }
+  function renderZecha() {
+    const r = byAcc.get(selected), m = r.cells[HELA];
+    const box = $('#curvesz'), vals = $('#d-valsz'), ul = $('#d-readingsz');
+    box.replaceChildren(); vals.replaceChildren(); ul.replaceChildren();
+    $('#d-z').hidden = !m;
+    $('#d-z-none').hidden = !!m;
+    if (!m) return;
+    const rd = zReading(m), li = h('li'), nm = h('span', 'nm'), sw = h('span', 'swatch');
+    sw.style.setProperty('--c', 'var(--c-HeLa)');
+    nm.append(sw, document.createTextNode('HeLa'));
+    li.append(nm, h('span', 'val', rd.val), h('span', 'txt', rd.txt));
+    const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    li.append(h('span', 'meta', `${count(m.ncurve, 'curve', 'curves')} from ${count(m.nrep, 'culture', 'cultures')} · ${count(m.npep, 'unique peptide', 'unique peptides')}`));
+    if (m.npep <= 2 || m.ncurve <= 2) li.append(h('span', 'txt', 'Few measurements stand behind this value, so treat it with care.'));
+    if (m.contam) li.append(h('span', 'txt', 'The authors mark this protein as a common laboratory contaminant.'));
+    ul.append(li);
+    if (curvesWaiting(box, 'tcz', r.base)) return;
+    const rec = tcz.get(m.id);
+    if (rec) {
+      const [group, loss, gain] = rec, members = group.split(';');
+      if (m.mixed) li.append(h('span', 'txt', `Measured for a group that contains more than one protein (${members.join(', ')}), so the value may not belong to this one alone.`));
+      else if (members.length > 1) li.append(h('span', 'meta', `Reported for the group ${members.join(', ')}`));
+      const across = reps => Z_TIMES.map((t, k) => {
+        const xs = reps.map(v => v[k]);
+        return { mean: xs.reduce((a, b) => a + b, 0) / xs.length, min: Math.min(...xs), max: Math.max(...xs), n: xs.length };
+      });
+      const series = [];
+      if (loss.length) series.push({ n: 'Old label left', color: 'var(--c-HeLa)', pts: across(loss) });
+      if (gain.length) series.push({ n: 'New label taken up', color: 'var(--c-HeLa)', dash: true, pts: across(gain) });
+      drawChart(box, vals, series, {
+        times: Z_TIMES, ticks: [0, 6, 16, 24, 34, 48], xLabel: 'Hours after the label switch', yLabel: 'Share of label (%)', half: '50%: half the label replaced', first: 'Curve',
+        aria: 'Label curves in HeLa: old label lost and new label gained over 48 hours.',
+      });
+    }
+  }
+
+  // Shared by both studies. cfg.times are the measured points; cfg.ticks the ones labelled.
+  function drawChart(box, vals, series, cfg) {
     if (!series.length) { box.append(h('p', 'muted', 'No time-course data for this entry.')); return; }
+    const TIMES = cfg.times, tEnd = TIMES[TIMES.length - 1];
 
     const W = Math.max(260, box.clientWidth), H = 252, mg = { l: 54, r: 14, t: 10, b: 40 };
     let ymax = 0;
     series.forEach(s => s.pts.forEach(p => { if (p) ymax = Math.max(ymax, p.max); }));
     ymax = Math.max(1.1, Math.ceil(ymax * 4) / 4);
-    const x = t => mg.l + (t / 8) * (W - mg.l - mg.r);
+    const x = t => mg.l + (t / tEnd) * (W - mg.l - mg.r);
     const y = v => mg.t + (1 - v / ymax) * (H - mg.t - mg.b);
-    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: 'img', 'aria-label': 'Decay curves: signal remaining over 8 hours of cycloheximide. Use left and right arrow keys to read each time point. A table of values follows.' }, box);
+    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, tabindex: 0, role: 'img', 'aria-label': cfg.aria + ' Use left and right arrow keys to read each time point. A table of values follows.' }, box);
     for (let v = 0; v <= ymax + 1e-9; v += 0.25) {
       svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(v), y2: y(v), class: v === 0 ? 'ax' : 'gr' }, svg);
       const t = svgEl('text', { x: mg.l - 8, y: y(v) + 4, 'text-anchor': 'end' }, svg); t.textContent = Math.round(v * 100) + '%';
     }
-    TIMES.forEach(t => { const tx = svgEl('text', { x: x(t), y: H - mg.b + 16, 'text-anchor': 'middle' }, svg); tx.textContent = t; });
-    const xt = svgEl('text', { x: mg.l + (W - mg.l - mg.r) / 2, y: H - 6, 'text-anchor': 'middle' }, svg); xt.textContent = 'Hours in cycloheximide';
-    const yt = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${mg.t + (H - mg.t - mg.b) / 2}) rotate(-90)` }, svg); yt.textContent = 'Signal left (% of 0 h)';
-    svgEl('line', { x1: x(0), x2: x(8), y1: y(0.5), y2: y(0.5), class: 'ref' }, svg);
-    const rl = svgEl('text', { x: W - mg.r, y: y(0.5) - 5, 'text-anchor': 'end' }, svg); rl.textContent = '50%: one half-life';
+    cfg.ticks.forEach(t => { const tx = svgEl('text', { x: x(t), y: H - mg.b + 16, 'text-anchor': 'middle' }, svg); tx.textContent = t; });
+    const xt = svgEl('text', { x: mg.l + (W - mg.l - mg.r) / 2, y: H - 6, 'text-anchor': 'middle' }, svg); xt.textContent = cfg.xLabel;
+    const yt = svgEl('text', { x: 0, y: 0, 'text-anchor': 'middle', transform: `translate(11 ${mg.t + (H - mg.t - mg.b) / 2}) rotate(-90)` }, svg); yt.textContent = cfg.yLabel;
+    svgEl('line', { x1: x(0), x2: x(tEnd), y1: y(0.5), y2: y(0.5), class: 'ref' }, svg);
+    const rl = svgEl('text', { x: W - mg.r, y: y(0.5) - 5, 'text-anchor': 'end' }, svg); rl.textContent = cfg.half;
 
     for (const s of series) {
-      const g = svgEl('g', { style: `--c: var(--c-${s.n})` }, svg);
+      const g = svgEl('g', { style: `--c: ${s.color}` }, svg);
       s.pts.forEach((p, k) => { if (p) svgEl('line', { x1: x(TIMES[k]), x2: x(TIMES[k]), y1: y(p.min), y2: y(p.max), stroke: 'var(--c)', 'stroke-width': 1.5, opacity: 0.55 }, g); });
       const d = s.pts.map((p, k) => p ? `${k ? 'L' : 'M'}${x(TIMES[k])},${y(p.mean)}` : '').join('');
-      svgEl('path', { d, fill: 'none', stroke: 'var(--c)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
-      s.pts.forEach((p, k) => { if (p) svgEl('circle', { cx: x(TIMES[k]), cy: y(p.mean), r: 4, fill: 'var(--c)', stroke: 'var(--surface)', 'stroke-width': 2 }, g); });
+      svgEl('path', { d, fill: 'none', stroke: 'var(--c)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', ...(s.dash ? { 'stroke-dasharray': '5 5' } : {}) }, g);
+      s.pts.forEach((p, k) => { if (p) svgEl('circle', { cx: x(TIMES[k]), cy: y(p.mean), r: s.dash ? 3.5 : 4, fill: s.dash ? 'var(--surface)' : 'var(--c)', stroke: s.dash ? 'var(--c)' : 'var(--surface)', 'stroke-width': 2 }, g); });
     }
     const cross = svgEl('line', { y1: mg.t, y2: H - mg.b, class: 'cross', visibility: 'hidden' }, svg);
     const hit = svgEl('rect', { x: mg.l - 10, y: mg.t, width: W - mg.l - mg.r + 20, height: H - mg.t - mg.b, fill: 'transparent' }, svg);
@@ -805,8 +961,8 @@
       tip.replaceChildren(h('div', 't', TIMES[k] + ' h'));
       for (const s of series) {
         const p = s.pts[k]; if (!p) continue;
-        const row = h('div', 'r'); row.style.setProperty('--c', `var(--c-${s.n})`);
-        row.append(h('i'), h('b', '', pct(p.mean)), h('span', '', `${s.n} (${p.n} replicates)`));
+        const row = h('div', 'r'); row.style.setProperty('--c', s.color); if (s.dash) row.classList.add('dash');
+        row.append(h('i'), h('b', '', pct(p.mean)), h('span', '', `${s.n} (${p.n} ${p.n === 1 ? 'replicate' : 'replicates'})`));
         tip.append(row);
       }
       tip.hidden = false;
@@ -827,7 +983,7 @@
     });
 
     const tbl = h('table'), hd = h('tr');
-    hd.append(h('th', '', 'Cell line'));
+    hd.append(h('th', '', cfg.first));
     TIMES.forEach(t => hd.append(h('th', '', t + ' h')));
     tbl.append(h('thead')); tbl.firstChild.append(hd);
     const tb = h('tbody');
@@ -856,7 +1012,7 @@
     // header figures come from the data, not typed in
     const all = ROWS.flatMap(r => r.cells.filter(Boolean));
     $('#st-acc').textContent = nf(ROWS.length);
-    $('#st-hl').textContent = nf(all.filter(m => m.hl !== null).length);
+    $('#st-hl').textContent = nf(all.filter(m => Number.isFinite(m.hl)).length);
     $('#st-short').textContent = nf(ROWS.filter(r => r.nsl > 0).length);
 
     syncControls();
@@ -869,6 +1025,7 @@
     }));
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
     $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); update(); });
+    $('#lsstudy').addEventListener('change', e => { lsStudy = e.target.value; fillModeSelect(); renderLandscape(); });
     $('#lsmode').addEventListener('change', e => { lsMode = e.target.value; renderLandscape(); });
     document.querySelectorAll('input[name="lsscale"]').forEach(r => r.addEventListener('change', () => {
       if (r.checked) { lsScale = r.value; renderLandscape(); }
@@ -893,21 +1050,24 @@
       const ready = sel && shardReady('tc', sel.base);
       if (ready && cw && !$('#curves svg')) renderCurves();
       else if (ready && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
+      const zs = $('#curvesz svg'), zw = $('#curvesz').clientWidth;
+      if (zs && zw && Math.abs(zs.getAttribute('width') - zw) > 2) renderZecha();
     }, 120)).observe(document.body);
   }
 
   async function copyTable() {
     const out = [];
-    const num = v => (v === null ? '' : String(v));
+    const num = v => (v === null ? '' : v === Infinity ? 'inf' : String(v));
+    const colName = n => (n === 'HeLa' ? 'HeLa_zecha2018' : n) + '_half_life_h';
     if (f.mode === 'wide') {
       const ls = LINES.filter((n, i) => f.lines[i]);
-      out.push(['gene', 'uniprot', ...ls.map(n => n + '_half_life_h'), 'short_lived_in_n_lines'].join('\t'));
+      out.push(['gene', 'uniprot', ...ls.map(colName), 'short_lived_in_n_li2021_lines'].join('\t'));
       for (const r of view) {
-        out.push([r.gene, r.acc, ...LINES.map((n, i) => f.lines[i] ? (r.cells[i] ? (r.cells[i].hl === null ? 'no_half_life' : r.cells[i].hl) : '') : null).filter(v => v !== null), r.nsl].join('\t'));
+        out.push([r.gene, r.acc, ...LINES.map((n, i) => f.lines[i] ? (r.cells[i] ? (r.cells[i].hl === null ? 'no_half_life' : num(r.cells[i].hl)) : '') : null).filter(v => v !== null), hasLi(r) ? r.nsl : ''].join('\t'));
       }
     } else {
-      out.push(['gene', 'uniprot', 'cell_line', 'half_life_h', 'signal_left_at_8h', 'r_squared', 'fit', 'peptides', 'short_lived'].join('\t'));
-      for (const m of view) out.push([m.gene, m.acc, LINES[m.line], num(m.hl), num(m.rem8), num(m.r2), m.model, num(m.npep), m.sl ? 1 : 0].join('\t'));
+      out.push(['gene', 'uniprot', 'study', 'cell_line', 'half_life_h', 'signal_left_at_8h', 'r_squared', 'fit', 'peptides', 'short_lived'].join('\t'));
+      for (const m of view) out.push([m.gene, m.acc, studyOf(m.line), LINES[m.line], num(m.hl), num(m.rem8), num(m.r2), m.model, num(m.npep), m.line === HELA ? '' : m.sl ? 1 : 0].join('\t'));
     }
     const text = out.join('\n'), st = $('#copystatus');
     try {

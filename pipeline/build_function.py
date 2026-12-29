@@ -83,11 +83,14 @@ def short_name(field):
 
 def main(meas_path, tsv_path, out_dir):
     wanted = set()
-    with open(meas_path, encoding="utf-8", newline="") as fh:
-        for row in csv.DictReader(fh):
-            acc = row["acc"]
-            wanted.add(acc)
-            wanted.add(acc.split("-")[0])   # isoform rows resolve to the canonical entry
+    # Every study's export sits beside measurements.csv and has the same `acc` column.
+    zecha = os.path.join(os.path.dirname(meas_path), "zecha2018.csv")
+    for path in [meas_path] + ([zecha] if os.path.exists(zecha) else []):
+        with open(path, encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                acc = row["acc"]
+                wanted.add(acc)
+                wanted.add(acc.split("-")[0])   # isoform rows resolve to the canonical entry
     print(f"{len(wanted)} accessions referenced by the data")
 
     entries, seen = {}, 0

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Protein half-life explorer</title>
-<meta name="claude:search" content="A searchable, sortable table of protein half-lives measured in four human cell lines (U2OS, HEK293T, HCT116, RPE1) after blocking new protein synthesis with cycloheximide. Filter by cell line, half-life range and short-lived status, compare a protein across cell lines, and click a row to see its decay curve with a plain-language reading. Looks like a clean scientific data browser. Also known as a protein turnover or degradation database viewer.">
+<meta name="claude:search" content="A searchable, sortable table of protein half-lives from two studies: four human cell lines (U2OS, HEK293T, HCT116, RPE1) after blocking protein synthesis with cycloheximide, and HeLa cells by pulsed SILAC. Compare a protein across cell lines and methods, and click a row to see its curves with a plain-language reading. Looks like a clean scientific data browser. Also known as a protein turnover or degradation database viewer.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,12 +12,12 @@
 <header class="top">
   <div class="wrap">
     <h1>Protein half-life explorer</h1>
-    <p class="lede">How fast do human proteins disappear once cells stop making new protein? This page lets you search, filter and compare half-lives for about 11,700 proteins in four human cell lines (Li et al., Molecular Cell 2021).</p>
+    <p class="lede">How long do human proteins last? This page lets you search and compare half-lives from two studies that measured them in different ways: a cycloheximide chase in four cell lines (Li et al. 2021) and pulsed SILAC labelling in HeLa cells (Zecha et al. 2018).</p>
     <ul class="stats" aria-label="Dataset size">
-      <li><b id="st-acc">11,747</b><span>protein entries quantified</span></li>
-      <li><b id="st-hl">6,418</b><span>half-lives reported (protein × cell line)</span></li>
-      <li><b id="st-short">1,017</b><span>short-lived entries (8 h or less)</span></li>
-      <li><b id="st-lines">4</b><span>cell lines</span></li>
+      <li><b id="st-acc">…</b><span>protein entries quantified</span></li>
+      <li><b id="st-hl">…</b><span>half-lives reported (protein × cell line)</span></li>
+      <li><b id="st-short">1,017</b><span>short-lived entries in Li 2021 (8 h or less)</span></li>
+      <li><b id="st-lines">5</b><span>cell lines, from 2 studies</span></li>
     </ul>
   </div>
 </header>
@@ -26,20 +26,20 @@
 
   <section class="explain" aria-label="How to read this page">
     <article>
-      <h3>What is measured</h3>
-      <p>Cells were treated with cycloheximide, a drug that stops new protein being made. Existing protein was then tracked for 8 hours. A half-life is the time for half of a protein to disappear.</p>
+      <h3>Two ways to measure a half-life</h3>
+      <p>Li 2021 stopped cells making protein with the drug cycloheximide and tracked what was left for 8 hours. Zecha 2018 left cells growing, switched them to labelled amino acids and tracked old protein being replaced for 48 hours.</p>
     </article>
     <article>
-      <h3>What short-lived means</h3>
-      <p>The study calls a protein short-lived when its half-life is 8 hours or less and the decay curve fits well (R² above 0.8). The 8 hour cutoff was chosen by the authors.</p>
+      <h3>Do not expect the numbers to match</h3>
+      <p>The methods and the cells both differ, so the same protein can have quite different values. They are shown side by side and never averaged. “Short-lived” (8 h or less, R² above 0.8) is Li 2021’s own category and is not applied to Zecha 2018.</p>
     </article>
     <article>
-      <h3>“None fitted” is not “stable”</h3>
-      <p>A protein can be detected with no half-life reported. It may have lost under 15% of its signal in 8 hours, the curve may have fitted poorly, or it may have been excluded as an extracellular matrix protein.</p>
+      <h3>“None” and “∞” are results</h3>
+      <p>“None” in Li 2021 means detected with no half-life reported: little loss in 8 hours, a poor fit, or an excluded extracellular matrix protein. “∞” in Zecha 2018 means the label was replaced no faster than the cells divided. Neither is missing data.</p>
     </article>
     <article>
-      <h3>Treat values above 8 h with care</h3>
-      <p>The experiment stops at 8 hours, so a half-life of 17 h is extrapolated from a partial decline. Cycloheximide can also change how some proteins behave, so these are not steady-state half-lives.</p>
+      <h3>Treat long values with care</h3>
+      <p>A half-life longer than its experiment (8 h for Li, 48 h for Zecha) is less certain. Li’s are extrapolated from a partial decline. Zecha’s are what remains after subtracting cell division, so small errors become large ones.</p>
     </article>
   </section>
 
@@ -62,7 +62,7 @@
       <div class="field grow">
         <label for="goterm">Gene ontology term</label>
         <select id="goterm" disabled><option value="">Loading terms…</option></select>
-        <span class="hint">Filters the table and marks the ranked curve below.</span>
+        <span class="hint">Filters the table and marks the ranked curve. Covers proteins with a fitted half-life in Li 2021.</span>
       </div>
       <label class="check"><input id="noiso" type="checkbox"> Hide isoform entries</label>
       <span class="spacer"></span>
@@ -71,9 +71,10 @@
     </div>
 
     <div class="legend" aria-label="Symbols used in the table">
-      <span><i class="dot filled"></i>short-lived, half-life in hours</span>
-      <span><i class="dot ring"></i>longer half-life, extrapolated beyond 8 h</span>
+      <span><i class="dot filled"></i>short-lived (Li 2021), half-life in hours</span>
+      <span><i class="dot ring"></i>longer than the experiment (8 h Li, 48 h Zecha)</span>
       <span><span class="none">none</span> detected, no half-life fitted</span>
+      <span><span class="none">∞</span> no loss beyond cell division (Zecha 2018)</span>
       <span><span class="absent">·</span> not detected in this cell line</span>
       <span id="copystatus" class="status" role="status" aria-live="polite"></span>
     </div>
@@ -83,9 +84,13 @@
     <div class="ls-head">
       <div>
         <h2>Every protein, ranked by half-life</h2>
-        <p class="ls-sub">Each point is one protein, ordered from shortest to longest half-life. Only proteins with a fitted half-life appear. This always shows every protein, whatever the table is filtered to, so you can see where a selection sits. Hover a marked point to read it, or click one to search for that protein and load its decay curves below.</p>
+        <p class="ls-sub">Each point is one protein, ordered from shortest to longest half-life. Only proteins with a fitted half-life appear. The two studies are ranked separately. This always shows every protein in the chosen study, whatever the table is filtered to, so you can see where a selection sits. Hover a marked point to read it, or click one to search for that protein and load its decay curves below.</p>
       </div>
       <div class="ls-opts">
+        <div class="field">
+          <label for="lsstudy">Study</label>
+          <select id="lsstudy"><option value="li" selected>Li 2021</option><option value="zecha">Zecha 2018</option></select>
+        </div>
         <div class="field">
           <label for="lsmode">Curve</label>
           <select id="lsmode"></select>
@@ -117,16 +122,33 @@
       </header>
       <div class="func" id="d-func" hidden></div>
       <div class="siblings" id="d-sib" hidden></div>
-      <div class="curve-legend" id="d-legend"></div>
-      <div class="curves" id="curves"></div>
-      <ul class="readings" id="d-readings"></ul>
-      <details class="vals"><summary>Show chart values</summary><div id="d-vals"></div></details>
+      <p class="compare" id="d-compare" hidden>Measured in both studies. The methods and cells differ, so the values are not expected to agree.</p>
+      <section class="study" aria-label="Li 2021">
+        <h3>Li 2021 <span>· cycloheximide chase, 8 h</span></h3>
+        <p class="absent-note" id="d-li-none" hidden>Not quantified in this study.</p>
+        <div id="d-li">
+          <div class="curve-legend" id="d-legend"></div>
+          <div class="curves" id="curves"></div>
+          <ul class="readings" id="d-readings"></ul>
+          <details class="vals"><summary>Show chart values</summary><div id="d-vals"></div></details>
+        </div>
+      </section>
+      <section class="study" aria-label="Zecha 2018">
+        <h3>Zecha 2018 <span>· pulsed SILAC, 48 h</span></h3>
+        <p class="absent-note" id="d-z-none" hidden>Not quantified in this study.</p>
+        <div id="d-z">
+          <ul class="readings" id="d-readingsz"></ul>
+          <div class="curve-legend" style="--c: var(--c-HeLa)"><span><i></i>old label left</span><span><i class="dash"></i>new label taken up</span></div>
+          <div class="curves" id="curvesz"></div>
+          <details class="vals"><summary>Show chart values</summary><div id="d-valsz"></div></details>
+        </div>
+      </section>
     </aside>
   </div>
 
   <section class="card about" id="about" aria-label="About this data">
     <div>
-      <h2>Source</h2>
+      <h2>Li et al. 2021</h2>
       <p>Li J, Cai Z, Vaites LP, Shen N, Mitchell DC, Huttlin EL, Paulo JA, Harry BL, Gygi SP. Proteome-wide mapping of short-lived proteins in human cells. <i>Molecular Cell</i> 81(22):4722–4735 (2021).</p>
       <ul>
         <li><a href="https://doi.org/10.1016/j.molcel.2021.09.015">doi.org/10.1016/j.molcel.2021.09.015</a></li>
@@ -135,12 +157,30 @@
       </ul>
     </div>
     <div>
-      <h2>Method in brief</h2>
+      <h2>Zecha et al. 2018</h2>
+      <p>Zecha J, Meng C, Zolg DP, Samaras P, Wilhelm M, Kuster B. Peptide level turnover measurements enable the study of proteoform dynamics. <i>Molecular &amp; Cellular Proteomics</i> 17(5):974–992 (2018).</p>
+      <ul>
+        <li><a href="https://doi.org/10.1074/mcp.RA118.000583">doi.org/10.1074/mcp.RA118.000583</a></li>
+        <li>Raw mass spectrometry data: ProteomeXchange <a href="https://proteomecentral.proteomexchange.org/dataset/PXD008579">PXD008579</a></li>
+        <li>Half-lives are shown as published in Supplementary Table S3. Curve points are the median of each protein’s peptide ratios in Table S1, worked out here for drawing only.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Li 2021 method in brief</h2>
       <ul>
         <li>Cells grown to about 80% confluence were treated with 50 µg/ml cycloheximide for 0, 1, 2, 4, 6 or 8 hours (2 to 4 replicates per time point).</li>
         <li>Protein amounts were measured by TMTpro 16-plex mass spectrometry and scaled to the 0 h signal.</li>
         <li>Half-lives come from a first-order decay fit. Proteins losing over 30% by 8 h were fitted with a curve that levels off; others with a straight line on a log scale. A few were fitted by hand from the first two time points.</li>
         <li>The table lists a half-life only for proteins that lost over 15% of their signal by 8 h with R² above 0.8.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Zecha 2018 method in brief</h2>
+      <ul>
+        <li>Growing HeLa cells were switched between light and heavy amino acids and sampled at 0, 1, 3, 6, 10, 16, 24, 34 and 48 hours, in four cultures (two switched each way).</li>
+        <li>Loss of the old label and gain of the new one were measured by TMT 10-plex mass spectrometry, giving up to eight curves per protein.</li>
+        <li>Each curve gives a replacement rate. Subtracting the rate of cell division (one doubling in 26 to 31 hours) leaves the degradation rate, and the half-life comes from that. This is why it is longer than the point where the curves cross 50%.</li>
+        <li>Proteins replaced within about an hour are under-represented, as the authors point out.</li>
       </ul>
     </div>
     <div>
@@ -150,21 +190,23 @@
         <dt><span class="swatch" style="--c: var(--c-HEK293T)"></span>HEK293T</dt><dd>embryonic kidney (ATCC CRL-3216)</dd>
         <dt><span class="swatch" style="--c: var(--c-HCT116)"></span>HCT116</dt><dd>colorectal carcinoma (ATCC CCL-247), cancer-derived</dd>
         <dt><span class="swatch" style="--c: var(--c-RPE1)"></span>RPE1</dt><dd>retinal pigment epithelium (ATCC CRL-4000)</dd>
+        <dt><span class="swatch" style="--c: var(--c-HeLa)"></span>HeLa</dt><dd>cervical adenocarcinoma, cancer-derived (Zecha 2018)</dd>
       </dl>
     </div>
     <div>
       <h2>Reading the entries</h2>
       <ul>
         <li><b>Isoforms.</b> An accession such as P01106-2 is a specific protein isoform. The paper shows isoforms can differ in stability, so they are kept as separate entries. Use “Hide isoform entries” to see canonical entries only.</li>
-        <li><b>Counts.</b> The paper’s totals of 11,747 and 1,017 count each accession separately. Merged by canonical UniProt ID they are 11,148 and 1,004.</li>
+        <li><b>Counts.</b> Li’s totals of 11,747 and 1,017 count each accession separately. Merged by canonical UniProt ID they are 11,148 and 1,004.</li>
+        <li><b>Protein groups.</b> Zecha 2018 reports groups of accessions that its peptides could not tell apart. Each group is listed under its leading protein, and the panel shows the full group.</li>
         <li><b>Signal left at 8 h</b> is the mean 8 h signal divided by the mean 0 h signal. For entries with no fitted half-life it comes from Table S1 and lacks the authors’ normalisation to long-lived proteins, so treat it as approximate.</li>
-        <li>Proteins were identified against a UniProt release from February 2020, so some accessions may since have been merged or retired.</li>
+        <li>Li used a UniProt release from February 2020 and Zecha one from February 2016, so some accessions may since have been merged or retired.</li>
       </ul>
     </div>
   </section>
 
 </main>
-<footer><div class="wrap">Dataset 1 of a planned unified protein half-life resource. Curated 28 December 2026. Other studies are not yet included.</div></footer>
+<footer><div class="wrap">Datasets 1 and 2 of a planned unified protein half-life resource. Curated 28 December 2026.</div></footer>
 
 <script src="app.js"></script>
 </body>

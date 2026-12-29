@@ -1,10 +1,11 @@
 # Source data
 
-These are the published supplementary tables that the pipeline reads. They are
-included unmodified, exactly as downloaded, so that the database and the website
-can be rebuilt from this repository alone.
+These are the published supplementary tables that the pipeline reads. Those of Li
+et al. 2021 are included unmodified, exactly as downloaded, so that part of the
+database and website can be rebuilt from this repository alone. Those of Zecha et
+al. 2018 are not included; see their section below.
 
-## Paper
+## Li et al. 2021
 
 Li J, Cai Z, Vaites LP, Shen N, Mitchell DC, Huttlin EL, Paulo JA, Harry BL,
 Gygi SP. Proteome-wide mapping of short-lived proteins in human cells.
@@ -34,6 +35,37 @@ listing only proteins with a fitted half-life. Columns: `Uniprot ID`,
 `Half-life`, `R2`, `Short-lived`.
 
 Table S3 of the paper is not used and is not included here.
+
+## Zecha et al. 2018
+
+Zecha J, Meng C, Zolg DP, Samaras P, Wilhelm M, Kuster B. Peptide Level Turnover
+Measurements Enable the Study of Proteoform Dynamics. *Molecular & Cellular
+Proteomics* 17(5):974–992 (2018).
+
+- DOI: https://doi.org/10.1074/mcp.RA118.000583
+- PubMed Central: https://pmc.ncbi.nlm.nih.gov/articles/PMC5930408
+- Raw mass spectrometry data: ProteomeXchange PXD008579
+
+**The tables are not committed.** The article states "Published under exclusive
+license by The American Society for Biochemistry and Molecular Biology", and Table
+S1 is 104 MB, just under GitHub's 100 MiB file limit. Download them from the
+article's supplementary material:
+
+| File | Table | Size | SHA-256 |
+|---|---|---|---|
+| `supp_RA118.000583_134915_1_supp_65959_p3f7xm.xlsx` | S1 | 104,460,755 bytes | `82500dc2afa38c0cfc56323fa4bac8cc36c73f2207981a558c1b97fd079988dd` |
+| `supp_RA118.000583_134915_1_supp_65961_p3f7xq.xlsx` | S3 | 5,719,264 bytes | `aefa2610a58ef5550eb308c3692f15e0f4add6071fd10ec8fcf2a06bf2d444d1` |
+
+Table S3, sheet "Properties and functions", has one row per protein group (7,203).
+Used: the identifiers, `K`, `k`, `T50% [h]`, `T1/2 [h]`, unique peptides, and curve
+and replicate counts. Its copied annotations (HPA, CORUM, GO and others) are not used.
+
+Table S1, sheet "Evidence_fit parameter", has one row per peptide evidence (238,489).
+The protein-group fit parameters are kept as published. The plotted curve points are
+**derived here**: the median of a protein group's evidence ratios at each time, per
+replicate and curve.
+
+Table S2 (`..._65960_...`) compares MS1 and MS3 quantification and is not used.
 
 ## Gene Ontology annotations
 
@@ -71,6 +103,10 @@ fifth, and UniProt re-releases it every eight weeks.
 | Rows | 20,429 |
 | SHA-256 of the export | `1793186ec8dc474753419e3da1cb45a66f6dca51e9749b7b631a5d07318e0fb4` |
 
+These shards, and `go.json`, were built before Zecha et al. 2018 was added, so about
+300 proteins found only in that study have no description, and gene ontology terms list
+only proteins with a fitted half-life in Li et al. 2021. Rebuilding both picks up the rest.
+
 Reviewed (Swiss-Prot) entries only, which is why coverage is 95.7% of the
 accessions in the data rather than 100%: the rest are unreviewed TrEMBL
 accessions with no curated description. 88.8% carry function text; the
@@ -91,7 +127,7 @@ UniProtKB is released under CC BY 4.0. Cite:
 
 ## Reuse
 
-The PMC record carries the NIH Public Access author-manuscript banner and does
+For Li et al. 2021, the PMC record carries the NIH Public Access author-manuscript banner and does
 not state an open-access licence (no CC BY or similar) for the article or its
 supplementary files. The files are reproduced here for reproducibility and are
 attributed above; the underlying measurements are the authors' work and should

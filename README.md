@@ -11,14 +11,15 @@ their supplementary tables, in different units, from different methods, with
 different definitions of what a "half-life" even means. The aim is to bring them
 together without flattening those differences away.
 
-Right now it holds one study. The schema was built for many.
+It holds two studies so far, shown side by side and never averaged.
 
 Picking the project up after a break: `docs/PROJECT-NOTES.md` has the current
-state, the decisions behind it, what is unresolved and what to do next —
-including how to add a second study. `CLAUDE.md` lists the handful of things
+state, the decisions behind it, what is unresolved and what to do next. `CLAUDE.md` lists the handful of things
 that are easy to break.
 
 ## The data
+
+### Li et al. 2021
 
 Li et al. 2021 (*Molecular Cell*), a cycloheximide-chase experiment in four
 human cell lines: **U2OS**, **HEK293T**, **HCT116** and **RPE1**.
@@ -36,7 +37,35 @@ spectrometry, and half-lives were fitted to the decline.
 | Short-lived in all four lines | 90 |
 | Half-life range | 0.2 – 34 h |
 
-### Three things to understand before using these numbers
+### Zecha et al. 2018
+
+Zecha et al. 2018 (*Molecular & Cellular Proteomics*), a pulsed SILAC experiment
+in growing **HeLa** cells. Cells were switched between light and heavy amino acids,
+and the loss of old label and gain of new were followed for 48 hours by TMT 10-plex
+mass spectrometry, in four cultures.
+
+| | |
+|---|---|
+| Protein groups | 7,203 (6,689 on a row shared with Li et al.) |
+| Half-lives | 7,029 finite, 174 published as infinite |
+| Median half-life | 37.8 h |
+
+**The half-life shown is the published `T1/2`**, which has cell division subtracted.
+The uncorrected time to replace half the label (`T50%`, median 16.8 h) is given
+beside it in the protein panel and is not a half-life in the same sense.
+
+**"∞" is a published result.** The label was replaced no faster than the cells
+divided, so nothing was left to attribute to degradation.
+
+**Values rest on very different amounts of evidence.** ACTB is listed at 0.6 h from
+two unique peptides and synthesis curves only. It is kept as published; the panel
+shows the peptide and curve counts and warns when there are few.
+
+**Do not expect the two studies to agree.** Where both have a value, their rank
+correlation is about 0.55 to 0.61, against about 0.76 between Li et al.'s own cell
+lines. Method and cell line differ together, so the gap cannot be put down to either.
+
+### Three things to understand before using Li et al.'s numbers
 
 **"No half-life fitted" does not mean "stable".** A protein can be detected with
 no half-life reported — because it lost under 15% of its signal in 8 hours,
@@ -136,15 +165,20 @@ index.html              the page
 style.css
 app.js                  filtering, sorting, ranked curve, decay curves
 data/
-  measurements.csv      36,021 rows, one per protein × cell line
+  measurements.csv      Li 2021: 36,021 rows, one per protein × cell line
+  zecha2018.csv         Zecha 2018: 7,203 rows, one per protein group
   go.json               1,491 gene ontology terms and their members, lazily loaded
-  tc/00..31.json        16 time-course values per measurement, one shard per request
+  tc/00..31.json        Li: 16 time-course values per measurement, one shard per request
+  tcz/00..31.json       Zecha: protein group and label curves per replicate, likewise
   fn/00..31.json        protein names and function blurbs from UniProt, likewise
 pipeline/
   schema.sql            SQLite schema
   load_li2021.py        supplementary tables  ->  SQLite
   validate_li2021.py    30 checks against values stated in the paper
-  export_web.py         SQLite  ->  measurements.csv and tc/ shards
+  extract_zecha2018_curves.py   104 MB peptide table  ->  one row per curve
+  load_zecha2018.py     adds Zecha 2018 to the SQLite database
+  validate_zecha2018.py 20 checks against values stated in that paper
+  export_web.py         SQLite  ->  the CSV files and curve shards
   build_go.py           SQLite + GO files  ->  go.json
   build_function.py     measurements.csv + UniProt export  ->  fn/ shards
   source/
@@ -189,8 +223,13 @@ From the repository root:
 # 1. Load the supplementary tables into SQLite
 python pipeline/load_li2021.py pipeline/schema.sql pipeline/source/NIHMS1747401-supplement-Table_S1.xlsx pipeline/source/NIHMS1747401-supplement-Table_S2.xlsx halflife.db
 
-# 2. Check the result against the paper
+# 1b. Add Zecha et al. 2018 (download its tables first; see pipeline/source/SOURCE.md)
+python pipeline/extract_zecha2018_curves.py supp_RA118.000583_134915_1_supp_65959_p3f7xm.xlsx zecha_curves.csv
+python pipeline/load_zecha2018.py halflife.db supp_RA118.000583_134915_1_supp_65961_p3f7xq.xlsx zecha_curves.csv
+
+# 2. Check the results against the papers
 python pipeline/validate_li2021.py halflife.db
+python pipeline/validate_zecha2018.py halflife.db
 
 # 3. Regenerate the files the website loads
 python pipeline/export_web.py halflife.db data
@@ -198,7 +237,8 @@ python pipeline/export_web.py halflife.db data
 
 Each command is a single line, so it works in bash and PowerShell alike.
 
-Step 1 prints row counts, step 2 prints `30/30 checks passed`, and step 3
+Step 1b is optional: without it the Li files still rebuild. Step 1 prints row
+counts, step 2 prints `30/30` and `20/20 checks passed`, and step 3
 reproduces `data/measurements.csv` and the `data/tc/` shards byte for byte.
 
 Rebuilding the gene ontology data is a separate, optional step, because it needs
@@ -270,17 +310,30 @@ stabilisation in HEK293T.
 It also re-fits all 4,667 linear-model half-lives from the stored time courses
 and compares them with the published values. Median relative error: 0.44%.
 
+`validate_zecha2018.py` does the same for Zecha et al.: the 7,203 protein groups and
+238,489 curve fits, the 37.8 h median, and the values quoted for CCNB1, RPL32, CHTF8,
+FAU, FADS2 and RPL18. It also recombines the stored curves by the paper's rule (median
+of log-transformed rates) and recovers every published rate. One thing does not match:
+the paper's Figure 3B gives slightly more proteins with synthesis curves than Table S1
+contains, which the script reports as a note.
+
 ## Citation
 
-The measurements are the authors' work. **Cite the paper**, not this repository:
+The measurements are the authors' work. **Cite the papers**, not this repository:
 
 > Li J, Cai Z, Vaites LP, Shen N, Mitchell DC, Huttlin EL, Paulo JA, Harry BL,
 > Gygi SP. Proteome-wide mapping of short-lived proteins in human cells.
 > *Molecular Cell* 81(22):4722–4735.e5 (2021).
 > https://doi.org/10.1016/j.molcel.2021.09.015
 
+> Zecha J, Meng C, Zolg DP, Samaras P, Wilhelm M, Kuster B. Peptide Level Turnover
+> Measurements Enable the Study of Proteoform Dynamics.
+> *Molecular & Cellular Proteomics* 17(5):974–992 (2018).
+> https://doi.org/10.1074/mcp.RA118.000583
+
 Raw mass spectrometry data: ProteomeXchange
-[PXD024513](https://proteomecentral.proteomexchange.org/dataset/PXD024513).
+[PXD024513](https://proteomecentral.proteomexchange.org/dataset/PXD024513) (Li) and
+[PXD008579](https://proteomecentral.proteomexchange.org/dataset/PXD008579) (Zecha).
 
 If this site or its curation was useful, link to it alongside the citation
 above.
@@ -306,7 +359,10 @@ UniProtKB/Swiss-Prot, also CC BY 4.0, and cited there too.
 
 ### Reuse of the source tables
 
-The PMC record for the paper
+Zecha et al. 2018 is published under exclusive licence to ASBMB. Its tables are not
+reproduced here; the values shown on the site are, with attribution.
+
+The PMC record for Li et al.
 ([PMC8892350](https://pmc.ncbi.nlm.nih.gov/articles/PMC8892350/)) carries the NIH
 Public Access author-manuscript banner and states no open-access licence. The
 supplementary tables are reproduced here with attribution so the work can be
@@ -315,9 +371,12 @@ redistributing them further.
 
 ## Known limitations
 
-- **One study.** Comparisons across methods and cell types are not yet possible.
-- **Accessions are from a February 2020 UniProt release**, as used by the
-  authors. Some may since have been merged or retired; they have not been
+- **Two studies, no shared cell line.** Differences between them mix method and cell type.
+- **Gene ontology terms and descriptions predate the second study.** Terms list only
+  proteins with a fitted half-life in Li et al., and about 300 proteins found only by
+  Zecha et al. have no description.
+- **Accessions are from the UniProt releases the authors used** (February 2020 for Li,
+  February 2016 for Zecha). Some may since have been merged or retired; they have not been
   remapped to a current release.
 - **"Signal left at 8 h"** for entries with no fitted half-life is computed from
   Table S1 and lacks the authors' normalisation to long-lived proteins, so it is

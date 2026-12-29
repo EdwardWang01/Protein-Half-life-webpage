@@ -1,22 +1,24 @@
 # Project notes
 
 State of the work, why it is the way it is, and what to do next.
-Last updated 28 December 2026, at commit `aaea505`.
+Last updated 28 December 2026, when Zecha et al. 2018 was added.
 
 `README.md` is for someone using the site or rebuilding the data. This file is for
 someone picking the project back up. `CLAUDE.md` holds only the invariants.
 
 ## Where it stands
 
-The site is live, everything described here is pushed, and the working tree is clean.
+The site is live. Zecha et al. 2018 was added after the last push noted here, so check that
+`main` has been pushed before assuming the live site shows it.
 
 | | |
 |---|---|
 | Live | https://edwardwang01.github.io/Protein-Half-life-webpage/ |
 | Data | Li et al. 2021, *Molecular Cell* 81(22):4722–4735 |
 | Scope | 11,747 protein entries · 36,021 measurements · 6,418 fitted half-lives · 1,017 short-lived · 4 cell lines |
-| Validation | `validate_li2021.py` passes 30/30 against values stated in the paper |
-| Page weight | 820 KB transferred on open, ~51 KB per protein in an unseen shard |
+| Second study | Zecha et al. 2018, *Mol Cell Proteomics* 17(5):974–992 · HeLa · 7,203 protein groups |
+| Validation | `validate_li2021.py` 30/30, `validate_zecha2018.py` 20/20, against values stated in the papers |
+| Page weight | before Zecha: 820 KB transferred on open, ~51 KB per protein in an unseen shard |
 
 ## What the site does
 
@@ -70,6 +72,20 @@ moved on is dropped, so one protein's curves can never appear under another's na
 
 ## Decisions worth knowing
 
+**Zecha et al. 2018 came before Mathieson.** It is one human sample rather than five, so it
+tested the two-study page with the fewest other changes.
+
+**Zecha is exported to its own files** (`zecha2018.csv`, `tcz/`), which keeps Li's rebuild byte
+for byte and lets each study keep its own columns.
+
+**A Zecha protein group shares a row with Li** when it has the same accession, or when it holds
+exactly one of the accessions Li reported for that protein (693 cases). Where several fit, it keeps
+its own row and the panel links the entries. The rule is `row_acc` in `export_web.py`; the
+database keeps the published group whole.
+
+**The ranked curve shows one study at a time.** Its linear axis stops at the 99th percentile for
+Zecha, because a few half-lives run to thousands of hours.
+
 **Studies are never averaged.** The schema ties every value to a study, sample and method.
 A second study is meant to sit alongside the first, not be merged into it.
 
@@ -104,6 +120,11 @@ so this changes degree not kind. The position is documented rather than hidden, 
 rather than setting a second kind of selection that could disagree with it.
 
 ## Open issues
+
+**Gene ontology and descriptions cover Li only.** Both need their downloads (see `SOURCE.md`) and a
+rebuild to include proteins measured only by Zecha. `build_go.py` and `build_function.py` already
+read both studies. This matters most for ontology terms on the HeLa curve, where only proteins
+with a fitted Li half-life are marked; the page says so.
 
 **`halflife.db` has no published home.** It is 31 MB, derived, and untracked. Anyone
 wanting it must rebuild. A GitHub Release attachment is the obvious fix; Zenodo would also
@@ -140,29 +161,26 @@ opening weight further.
 
 ## Next steps
 
-### Add a second study
+### Add Mathieson et al. 2018 as the third study
 
-This is the most valuable next move, because the schema was built for it and a single
-study has never tested that claim. **Mathieson et al. 2018** (*Nature Communications*,
-pulsed SILAC in non-dividing cells) is the natural choice: a different method, a different
-normalisation, overlapping proteins, and a well-known systematic offset against
-cycloheximide-chase numbers. That offset is the interesting part — it is exactly what a
-resource that refuses to average should be able to show.
+*Nature Communications* 9:689, https://doi.org/10.1038/s41467-018-03106-1, CC BY 4.0. Pulsed SILAC
+in five non-dividing cell types: B cells, NK cells, monocytes, hepatocytes and mouse neurons. It
+needs Supplementary Data 2 (the half-lives) from the article page. Three things differ from Zecha:
+there is no cell-division correction, because the cells do not divide; one sample is mouse, so it
+cannot join human rows by accession; and with ten samples the table needs a way to choose columns.
 
 What it needs:
 
 1. A loader per study. `load_li2021.py` is specific to those tables; the schema is not.
    Write `load_mathieson2018.py` beside it rather than generalising the first one.
 2. A validation script per study, checking against values stated in that paper.
-3. A `study` dimension in the UI. Today the page assumes one study everywhere: the
-   header counts, the four fixed cell-line colours, `LINES`, and the ranked curve's
-   per-cell-line series all hard-code it. This is the real work, not the loading.
+3. Page support. `app.js` now handles two studies, but by name (`N_LI`, `HELA`,
+   `parseZecha`, `renderZecha`). A third is the point to turn those into a list of studies.
 4. A decision about comparison. Showing two methods side by side for one protein is
    useful; a combined number would be wrong. The UI must make the method visible at the
    point of comparison, not in a footnote.
 
-Other candidates if a third is wanted: Zecha et al. 2018 (pulsed SILAC, multiple lines),
-or the Ross/Schwanhäusser lineage for mRNA-and-protein turnover.
+Other candidates: the Ross/Schwanhäusser lineage for mRNA-and-protein turnover.
 
 ### Smaller, independent
 

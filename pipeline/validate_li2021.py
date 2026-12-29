@@ -10,6 +10,16 @@ import sys
 import numpy as np
 
 con = sqlite3.connect(sys.argv[1])
+# The database can hold other studies. These temporary views shadow the real tables, so every
+# query below sees only Li et al. and the checks mean the same however many studies are loaded.
+con.executescript("""
+    CREATE TEMP VIEW measurement AS SELECT * FROM main.measurement
+        WHERE sample_id LIKE 'li2021_molcell:%';
+    CREATE TEMP VIEW protein AS SELECT * FROM main.protein
+        WHERE protein_id IN (SELECT protein_id FROM main.measurement
+                             WHERE sample_id LIKE 'li2021_molcell:%');
+    CREATE TEMP VIEW load_issue AS SELECT * FROM main.load_issue WHERE study_id='li2021_molcell';
+""")
 q = lambda sql, *a: con.execute(sql, a).fetchall()
 results = []
 
