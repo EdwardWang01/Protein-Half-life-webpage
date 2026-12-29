@@ -15,12 +15,17 @@ What this does
     * Propagates each annotation up the hierarchy. GO's true-path rule means a protein
       annotated to "mitotic cell cycle" is also a member of "cell cycle"; without this,
       broad terms would look almost empty.
-    * Keeps only terms whose membership within this dataset is big enough to be worth
-      plotting and small enough to be specific.
+    * Keeps only terms whose membership is big enough to be worth plotting and small enough to
+      be specific in AT LEAST ONE study. The page plots one study at a time, so the limits are
+      applied per study: counting the studies together would drop terms that suit either curve.
 
 Output is one JSON object:
     accs    canonical UniProt accessions, in index order
-    terms   [id, name, aspect, [member indices into accs]]
+    terms_delta  [id, name, aspect, [members]], where members are ascending indices into accs, each
+            stored as the difference from the one before (the first as is). That compresses far
+            better than the indices themselves; app.js adds them back up on load.
+            Named apart from the older plain-index `terms`, so a cached app.js paired with a newer
+            file fails visibly instead of marking the wrong proteins.
 """
 import gzip
 import json
@@ -94,6 +99,11 @@ def ancestors_of(term, parents, cache):
     return out
 
 
+def deltas(indices):
+    assert indices == sorted(indices)
+    return [b - a for a, b in zip([0] + indices, indices)]
+
+
 def main(db_path, obo_path, gaf_path, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     name, ns, parents, alt = parse_obo(obo_path)
@@ -108,6 +118,11 @@ def main(db_path, obo_path, gaf_path, out_dir):
             """SELECT DISTINCT p.uniprot_base FROM measurement m JOIN protein p USING(protein_id)
                WHERE m.half_life_status='half_life_reported' ORDER BY p.uniprot_base"""):
         wanted[acc] = len(wanted)
+    per_study = {}       # study -> base accessions with a fitted half-life in it
+    for study, acc in con.execute(
+            """SELECT DISTINCT s.study_id, p.uniprot_base FROM measurement m JOIN protein p USING(protein_id)
+               JOIN sample s USING(sample_id) WHERE m.half_life_status='half_life_reported'"""):
+        per_study.setdefault(study, set()).add(acc)
     con.close()
     print(f"database: {n_all} proteins, {len(wanted)} with at least one fitted half-life")
 
@@ -149,7 +164,8 @@ def main(db_path, obo_path, gaf_path, out_dir):
     # enough of its members actually appear on the curve.
     out_terms = []
     for t, accs in members.items():
-        if MIN_MEMBERS <= len(accs) <= MAX_MEMBERS:
+        if any(MIN_MEMBERS <= len(plotted.intersection(accs)) <= MAX_MEMBERS
+               for plotted in per_study.values()):
             out_terms.append((t, name.get(t, t), ns.get(t, ""), sorted(accs)))
     out_terms.sort(key=lambda r: r[1].lower())
     print(f"terms kept ({MIN_MEMBERS}-{MAX_MEMBERS} plotted members): {len(out_terms)}")
@@ -163,19 +179,20 @@ def main(db_path, obo_path, gaf_path, out_dir):
             "max_members": MAX_MEMBERS,
             "note": "Annotations are propagated up is_a and part_of. NOT-qualified "
                     "annotations are excluded. Member counts shown in the page are "
-                    "counted among proteins with a fitted half-life.",
+                    "counted among proteins with a fitted half-life in at least one study. "
+                    "The size limits are applied to each study separately.",
         },
         "accs": list(idx.keys()),
-        "terms": [[t, nm, {"biological_process": "P", "molecular_function": "F",
+        "terms_delta": [[t, nm, {"biological_process": "P", "molecular_function": "F",
                            "cellular_component": "C"}.get(nsp, "?"),
-                   [idx[a] for a in accs]] for t, nm, nsp, accs in out_terms],
+                   deltas([idx[a] for a in accs])] for t, nm, nsp, accs in out_terms],
     }
     path = os.path.join(out_dir, "go.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, separators=(",", ":"))
-    total = sum(len(t[3]) for t in payload["terms"])
+    total = sum(len(t[3]) for t in payload["terms_delta"])
     print(f"wrote {path}: {os.path.getsize(path)/1e6:.2f} MB, "
-          f"{len(payload['terms'])} terms, {total} memberships")
+          f"{len(payload['terms_delta'])} terms, {total} memberships")
 
 
 if __name__ == "__main__":

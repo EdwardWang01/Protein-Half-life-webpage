@@ -145,8 +145,8 @@ so the set can be read as a list and copied, not only seen as a shape.
 
 GO annotations are propagated up `is_a` and `part_of`, so a protein annotated to
 *mitotic cell cycle* also counts under *cell cycle*. `NOT`-qualified annotations
-are excluded. Only terms with 20 to 600 members among proteins that have a fitted
-half-life are offered: fewer than 20 is noise on a 1,900-point curve, and more
+are excluded. Only terms with 20 to 600 members that have a fitted half-life, in at
+least one of the two studies, are offered: fewer than 20 is noise on a 1,900-point curve, and more
 than 600 says little about any individual protein.
 
 ### Isoforms
@@ -167,7 +167,7 @@ app.js                  filtering, sorting, ranked curve, decay curves
 data/
   measurements.csv      Li 2021: 36,021 rows, one per protein × cell line
   zecha2018.csv         Zecha 2018: 7,203 rows, one per protein group
-  go.json               1,491 gene ontology terms and their members, lazily loaded
+  go.json               3,065 gene ontology terms and their members, lazily loaded
   tc/00..31.json        Li: 16 time-course values per measurement, one shard per request
   tcz/00..31.json       Zecha: protein group and label curves per replicate, likewise
   fn/00..31.json        protein names and function blurbs from UniProt, likewise
@@ -203,8 +203,8 @@ That hash is written out three times — `export_web.py`, `build_function.py` an
 `app.js`. Change one and you must change all three, or the page will ask for the
 wrong file. Each copy says so.
 
-Opening the page now costs 2.4 MB rather than 7.7 MB, and selecting a protein
-costs about 175 KB once per shard.
+With both studies, opening the page costs 3.3 MB uncompressed (about 1110 KB on the
+wire), and selecting a protein costs about 239 KB uncompressed once per shard.
 
 `halflife.db` is **not** tracked. It is derived, 31 MB, and rebuilt in full on
 every run, which would bloat the repository's history for no gain.
@@ -257,7 +257,7 @@ python pipeline/build_function.py data/measurements.csv human_reviewed.tsv data
 ```
 
 Note this one reads `data/measurements.csv` rather than the database, so it runs
-after step 3. It covers 95.7% of accessions; the rest are unreviewed TrEMBL
+after step 3. It covers 95.5% of accessions; the rest are unreviewed TrEMBL
 entries with no curated description, and the page simply shows no blurb for
 them. Because UniProt re-releases every eight weeks, rebuilding will not
 reproduce the committed `data/fn/` shards byte for byte — unlike steps 1–3.
@@ -372,9 +372,6 @@ redistributing them further.
 ## Known limitations
 
 - **Two studies, no shared cell line.** Differences between them mix method and cell type.
-- **Gene ontology terms and descriptions predate the second study.** Terms list only
-  proteins with a fitted half-life in Li et al., and about 300 proteins found only by
-  Zecha et al. have no description.
 - **Accessions are from the UniProt releases the authors used** (February 2020 for Li,
   February 2016 for Zecha). Some may since have been merged or retired; they have not been
   remapped to a current release.

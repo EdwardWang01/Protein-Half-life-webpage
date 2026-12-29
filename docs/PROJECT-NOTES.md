@@ -18,7 +18,7 @@ The site is live. Zecha et al. 2018 was added after the last push noted here, so
 | Scope | 11,747 protein entries · 36,021 measurements · 6,418 fitted half-lives · 1,017 short-lived · 4 cell lines |
 | Second study | Zecha et al. 2018, *Mol Cell Proteomics* 17(5):974–992 · HeLa · 7,203 protein groups |
 | Validation | `validate_li2021.py` 30/30, `validate_zecha2018.py` 20/20, against values stated in the papers |
-| Page weight | before Zecha: 820 KB transferred on open, ~51 KB per protein in an unseen shard |
+| Page weight | about 1110 KB compressed on open, ~64 KB per protein in an unseen shard |
 
 ## What the site does
 
@@ -50,7 +50,7 @@ position are all recorded in `pipeline/source/SOURCE.md`.
 
 ## Architecture
 
-**Loading.** `measurements.csv` (545 KB on the wire) and `go.json` (201 KB) load on open,
+**Loading.** `measurements.csv` (545 KB on the wire) and `go.json` (447 KB) load on open,
 because the table and the ontology menu need all of both. Time courses and descriptions
 are split into 32 shards each, keyed by FNV-1a of the protein's base accession, and
 fetched when a protein is selected. Shards already seen are kept. Isoforms hash with their
@@ -119,12 +119,11 @@ so this changes degree not kind. The position is documented rather than hidden, 
 **The search box is the only place "which protein" lives.** Clicking a point writes there
 rather than setting a second kind of selection that could disagree with it.
 
-## Open issues
+**Gene ontology size limits apply per study.** A term is offered if 20 to 600 of its members are
+plotted in at least one study. Counting the studies together would have dropped terms that suit
+Li's curves. Counts in the menu cover both studies, so a term can mark fewer points than it lists.
 
-**Gene ontology and descriptions cover Li only.** Both need their downloads (see `SOURCE.md`) and a
-rebuild to include proteins measured only by Zecha. `build_go.py` and `build_function.py` already
-read both studies. This matters most for ontology terms on the HeLa curve, where only proteins
-with a fitted Li half-life are marked; the page says so.
+## Open issues
 
 **`halflife.db` has no published home.** It is 31 MB, derived, and untracked. Anyone
 wanting it must rebuild. A GitHub Release attachment is the obvious fix; Zenodo would also
@@ -150,7 +149,7 @@ three marked points within 15 px, because the longest-lived protein in each cell
 lands in nearly the same place. A click there is close to a coin toss between neighbours;
 the tooltip at least shows which one is under the cursor first.
 
-**`go.json` loads in full on open** (201 KB) although only term names and sizes are needed
+**`go.json` loads in full on open** (447 KB) although only term names and sizes are needed
 until a term is chosen. Splitting it into an index plus per-term members would cut the
 opening weight further.
 

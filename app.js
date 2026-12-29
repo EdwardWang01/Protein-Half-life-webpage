@@ -111,7 +111,9 @@
     }
     init();
     fetch('data/go.json').then(r => r.json()).then(d => {
-      goData = d;
+      // Members are stored as differences between successive indices; see build_go.py.
+      for (const t of d.terms_delta) { let at = 0; t[3] = t[3].map(step => (at += step)); }
+      goData = { accs: d.accs, terms: d.terms_delta };
       fillGoSelect();
     }).catch(() => {
       const sel = $('#goterm');
@@ -718,7 +720,6 @@
           dir === 'the same' ? document.createTextNode('') : h('b', '', fmtHl(ma) + ' h'),
           document.createTextNode('. '),
         );
-        if (zecha) gp.append(document.createTextNode('Terms list only proteins with a fitted half-life in Li 2021, so other members measured in HeLa are not marked. '));
       } else {
         gp.append(h('b', '', goLabel), document.createTextNode(': none of its proteins have a fitted half-life in the selected cell lines. '));
       }

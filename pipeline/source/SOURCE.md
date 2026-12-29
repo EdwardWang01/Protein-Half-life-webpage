@@ -95,21 +95,17 @@ fifth, and UniProt re-releases it every eight weeks.
 
 | Field | Value |
 |---|---|
-| Endpoint | `https://rest.uniprot.org/uniprotkb/search` |
+| Endpoint | `https://rest.uniprot.org/uniprotkb/stream` |
 | Query | `(organism_id:9606) AND (reviewed:true)` |
 | Fields | `accession,protein_name,cc_function` |
-| Format | `tsv`, paged at `size=500` |
+| Format | `tsv`, in one download |
 | Release used | `2026_04` (04-November-2026) |
 | Rows | 20,429 |
-| SHA-256 of the export | `1793186ec8dc474753419e3da1cb45a66f6dca51e9749b7b631a5d07318e0fb4` |
+| SHA-256 of the export | `fe7c188aa66df9cb540cd109f0dabeaf7d2bf3e2734a8d6d5e04d1edead3c33a` |
 
-These shards, and `go.json`, were built before Zecha et al. 2018 was added, so about
-300 proteins found only in that study have no description, and gene ontology terms list
-only proteins with a fitted half-life in Li et al. 2021. Rebuilding both picks up the rest.
-
-Reviewed (Swiss-Prot) entries only, which is why coverage is 95.7% of the
+Reviewed (Swiss-Prot) entries only, which is why coverage is 95.5% of the
 accessions in the data rather than 100%: the rest are unreviewed TrEMBL
-accessions with no curated description. 88.8% carry function text; the
+accessions with no curated description. 88.3% carry function text; the
 remainder have a name only. Isoform accessions have no entry of their own and
 resolve to their canonical accession.
 
