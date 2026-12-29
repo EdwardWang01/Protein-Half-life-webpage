@@ -98,10 +98,12 @@ nothing about turnover.
 
 ### What the page lets you change
 
-Deliberately little: a search box, the table layout, a gene ontology term and an
-isoform toggle, plus the ranked curve's own axis and cell-line menus.
+Deliberately little: a search box, a gene ontology term and an isoform toggle, plus the
+ranked curve's own study, curve and axis controls. Both data files can be downloaded from the page,
+with their columns explained there.
 
-Earlier versions also had cell-line buttons, a half-life range, a "Show" status
+Earlier versions also had a one-row-per-measurement layout, which ranked both studies'
+half-lives in one list, and cell-line buttons, a half-life range, a "Show" status
 filter and a cross-cell-line consistency filter. They went because the ranked
 curve answers the same questions better, and because the "Show" filter defaulted
 to short-lived only — the page opened on 1,017 of its 6,418 fitted half-lives,

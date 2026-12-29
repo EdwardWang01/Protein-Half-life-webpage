@@ -106,7 +106,7 @@ h3 { font-size: 14px; font-weight: 650; }
 
 /* ---------- controls ---------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
-.controls { padding: 14px 16px 12px; display: grid; gap: 14px; }
+.controls { padding: 14px 16px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .row { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; }
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field > label, .field > .lbl, fieldset.field > legend { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 0; }
@@ -197,6 +197,14 @@ td.dim > * { opacity: 0.4; }
 .pager .btn[disabled] { opacity: 0.4; cursor: default; }
 .pager select { height: 32px; font-size: 13.5px; }
 .status { font-size: 13px; color: var(--ink-2); min-height: 20px; }
+
+.downloads { font-size: 13px; color: var(--ink-2); display: grid; gap: 6px; }
+.downloads a { color: var(--ink); margin-right: 8px; white-space: nowrap; }
+.downloads details > p, .downloads h3 { margin-top: 10px; }
+.downloads h3 { font-size: 13px; color: var(--ink); }
+.downloads dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; margin: 4px 0 0; }
+.downloads dt { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--ink); }
+.downloads dd { margin: 0; }
 
 .sortnote { padding: 10px 12px 0; font-size: 12.5px; color: var(--ink-2); }
 

@@ -49,16 +49,6 @@
         <label for="q">Search genes or UniProt IDs</label>
         <input id="q" type="search" placeholder="e.g. TP53, MYC, P04637" autocomplete="off" spellcheck="false">
       </div>
-      <fieldset class="field">
-        <legend>Table layout</legend>
-        <div class="seg" role="radiogroup" aria-label="Table layout">
-          <label><input type="radio" name="mode" value="wide" checked><span>Compare cell lines</span></label>
-          <label><input type="radio" name="mode" value="long"><span>One row per measurement</span></label>
-        </div>
-      </fieldset>
-    </div>
-
-    <div class="row">
       <div class="field grow">
         <label for="goterm">Gene ontology term</label>
         <select id="goterm" disabled><option value="">Loading terms…</option></select>
@@ -77,6 +67,37 @@
       <span><span class="none">∞</span> no loss beyond cell division (Zecha 2018)</span>
       <span><span class="absent">·</span> not detected in this cell line</span>
       <span id="copystatus" class="status" role="status" aria-live="polite"></span>
+    </div>
+
+    <div class="downloads">
+      <p>Download every measurement, with fit details (CSV):
+        <a href="data/measurements.csv" download="li2021_half_lives.csv">Li 2021</a>
+        <a href="data/zecha2018.csv" download="zecha2018_half_lives.csv">Zecha 2018</a>
+      </p>
+      <details class="vals">
+        <summary>What the columns mean</summary>
+        <p>Please cite the paper a value comes from. Both are listed at the foot of the page.</p>
+        <h3>Both files</h3>
+        <dl>
+          <dt>id</dt><dd>row number on this site</dd>
+          <dt>gene, acc</dt><dd>gene symbol and UniProt accession</dd>
+          <dt>hl</dt><dd>half-life in hours. Empty in Li means detected with no half-life reported; “inf” in Zecha means published as infinite</dd>
+          <dt>npep</dt><dd>peptides quantified (Li) or unique peptides (Zecha)</dd>
+        </dl>
+        <h3>Li 2021, one row per protein and cell line</h3>
+        <dl>
+          <dt>line</dt><dd>cell line</dd>
+          <dt>r2, model</dt><dd>R² and type of the curve fit</dd>
+          <dt>sl</dt><dd>1 if the study classed it as short-lived, otherwise 0</dd>
+          <dt>rem8</dt><dd>signal left at 8 h, as a fraction of the 0 h signal</dd>
+        </dl>
+        <h3>Zecha 2018, one row per protein group, HeLa</h3>
+        <dl>
+          <dt>t50</dt><dd>hours to replace half the label, without subtracting cell division. Not a half-life in the same sense as hl</dd>
+          <dt>ncurve, nrep</dt><dd>number of label curves and of cultures behind the value</dd>
+          <dt>flags</dt><dd>m: the group covers more than one protein. c: possible contaminant</dd>
+        </dl>
+      </details>
     </div>
   </section>
 

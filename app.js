@@ -9,7 +9,7 @@
   const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1', 'HeLa'];
   const N_LI = 4, HELA = 4;
   const LI_LINES = LINES.slice(0, N_LI);
-  const studyOf = line => (line === HELA ? 'Zecha 2018' : 'Li 2021');
+
   const TP = [0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 8]; // hours for each of the 16 channels
   const TIMES = [0, 1, 2, 4, 6, 8];
   const CUTOFF = 8;                                  // Li 2021's short-lived cutoff; Zecha defines none
@@ -40,7 +40,7 @@
   // ---------- state ----------
   // `lines` is kept in the filter state and is always all of them: the per-cell-line buttons were
   // removed from the page, and the ranked curve's own menu is now the only cell-line control.
-  const defaults = () => ({ mode: 'wide', q: '', lines: LINES.map(() => true), noIso: false });
+  const defaults = () => ({ q: '', lines: LINES.map(() => true), noIso: false });
   let f = defaults();
   let sort = { key: 'minhl', dir: 1 };
   let page = 0, pageSize = 25;
@@ -196,42 +196,16 @@
     }
     return best;
   }
-  function sortValue(item, key) {
-    if (f.mode === 'wide') {
-      switch (key) {
-        case 'gene': return item.gene ? item.gene.toLowerCase() : null;
-        case 'acc': return item.acc;
-        case 'minhl': return minHl(item);
-        default: { const m = item.cells[+key]; return m ? m.hl : null; }
-      }
-    }
+  function sortValue(r, key) {
     switch (key) {
-      case 'gene': return item.gene ? item.gene.toLowerCase() : null;
-      case 'acc': return item.acc;
-      case 'line': return item.line;
-      case 'study': return studyOf(item.line);
-      case 'model': return item.model || null;
-      default: return item[key];
+      case 'gene': return r.gene ? r.gene.toLowerCase() : null;
+      case 'acc': return r.acc;
+      case 'minhl': return minHl(r);
+      default: { const m = r.cells[+key]; return m ? m.hl : null; }
     }
   }
   function compute() {
-    view = [];
-    for (const r of ROWS) {
-      if (!passesRow(r)) continue;
-      if (f.mode === 'wide') {
-        let any = false;
-        for (let i = 0; i < LINES.length; i++) {
-          const m = r.cells[i];
-          if (m && passesMeas(m)) { any = true; }
-        }
-        if (any) view.push(r);
-      } else {
-        for (let i = 0; i < LINES.length; i++) {
-          const m = r.cells[i];
-          if (m && passesMeas(m)) view.push(m);
-        }
-      }
-    }
+    view = ROWS.filter(r => passesRow(r) && r.cells.some(m => m && passesMeas(m)));
     const dir = sort.dir;
     view.sort((a, b) => {
       const x = sortValue(a, sort.key), y = sortValue(b, sort.key);
@@ -266,17 +240,10 @@
     return s;
   }
   function columns() {
-    if (f.mode === 'wide') {
-      const cols = [{ key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }];
-      LI_LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
-      cols.push({ key: String(HELA), label: LINES[HELA], line: HELA, num: true, first: true });
-      return cols;
-    }
-    return [
-      { key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }, { key: 'study', label: 'Study' }, { key: 'line', label: 'Cell line' },
-      { key: 'hl', label: 'Half-life (h)', num: true }, { key: 'rem8', label: 'Signal left at 8 h', num: true },
-      { key: 'r2', label: 'R²', num: true }, { key: 'model', label: 'Fit' }, { key: 'npep', label: 'Peptides', num: true },
-    ];
+    const cols = [{ key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }];
+    LI_LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
+    cols.push({ key: String(HELA), label: LINES[HELA], line: HELA, num: true, first: true });
+    return cols;
   }
   function geneCell(item) {
     const td = h('td', 'gene');
@@ -289,7 +256,7 @@
   function renderSortNote(cols) {
     const c = cols.find(c => c.key === sort.key);
     $('#sortnote').textContent = !c ? 'Sorted by shortest Li 2021 half-life'
-      : 'Sorted by ' + (f.mode === 'wide' && c.line !== undefined ? c.label + ' half-life' : c.label);
+      : 'Sorted by ' + (c.line !== undefined ? c.label + ' half-life' : c.label);
   }
   function renderGrid() {
     const grid = $('#grid');
@@ -297,18 +264,16 @@
     const cols = columns();
     renderSortNote(cols);
     const thead = h('thead'), trh = h('tr');
-    if (f.mode === 'wide') {
-      // Which study a number comes from, and by what method, sits on the table itself.
-      const top = h('tr', 'studies');
-      const blank = h('td'); blank.colSpan = 2; top.append(blank);
-      const group = (span, name, method, cls) => {
-        const th = h('th', cls); th.colSpan = span; th.scope = 'colgroup';
-        th.append(h('b', '', name), h('span', '', method)); top.append(th);
-      };
-      group(cols.length - 3, 'Li 2021', 'cycloheximide chase, 8 h', '');
-      group(1, 'Zecha 2018', 'pulsed SILAC, 48 h', 'first');
-      thead.append(top);
-    }
+    // Which study a number comes from, and by what method, sits on the table itself.
+    const top = h('tr', 'studies');
+    const blank = h('td'); blank.colSpan = 2; top.append(blank);
+    const group = (span, name, method, cls) => {
+      const th = h('th', cls); th.colSpan = span; th.scope = 'colgroup';
+      th.append(h('b', '', name), h('span', '', method)); top.append(th);
+    };
+    group(cols.length - 3, 'Li 2021', 'cycloheximide chase, 8 h', '');
+    group(1, 'Zecha 2018', 'pulsed SILAC, 48 h', 'first');
+    thead.append(top);
     for (const c of cols) {
       const th = h('th', (c.num ? 'num' : '') + (c.first ? ' first' : ''));
       th.scope = 'col';
@@ -341,24 +306,13 @@
       tr.setAttribute('aria-selected', String(acc === selected));
       tr.append(geneCell(item));
       tr.append(h('td', 'acc', acc));
-      if (f.mode === 'wide') {
-        for (let i = 0; i < N_LI; i++) {
-          if (!f.lines[i]) continue;
-          const m = item.cells[i];
-          const td = h('td', 'num' + (m && !passesMeas(m) ? ' dim' : ''));
-          td.append(hlNode(m)); tr.append(td);
-        }
-        const tz = h('td', 'num first'); tz.append(hlNode(item.cells[HELA])); tr.append(tz);
-      } else {
-        tr.append(h('td', 'muted', studyOf(item.line)));
-        const td = h('td'); const sw = h('span', 'swatch'); sw.style.setProperty('--c', `var(--c-${LINES[item.line]})`);
-        td.append(sw, document.createTextNode(LINES[item.line])); tr.append(td);
-        const t1 = h('td', 'num'); t1.append(hlNode(item)); tr.append(t1);
-        tr.append(h('td', 'num', item.rem8 === null ? '' : pct(item.rem8)));
-        tr.append(h('td', 'num', item.r2 === null ? '' : item.r2.toFixed(2)));
-        tr.append(h('td', '', item.model || ''));
-        tr.append(h('td', 'num', item.npep === null ? '' : String(item.npep)));
+      for (let i = 0; i < N_LI; i++) {
+        if (!f.lines[i]) continue;
+        const m = item.cells[i];
+        const td = h('td', 'num' + (m && !passesMeas(m) ? ' dim' : ''));
+        td.append(hlNode(m)); tr.append(td);
       }
+      const tz = h('td', 'num first'); tz.append(hlNode(item.cells[HELA])); tr.append(tz);
       tr.addEventListener('click', () => choose(acc, true));
       tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(acc, true); } });
       body.append(tr);
@@ -1033,10 +987,9 @@
     if (resetPage) page = 0;
     compute(); renderGrid(); renderPager(); renderLandscape();
   }
-  function defaultSort() { sort = f.mode === 'wide' ? { key: 'minhl', dir: 1 } : { key: 'hl', dir: 1 }; }
+  function defaultSort() { sort = { key: 'minhl', dir: 1 }; }
   function syncControls() {
     $('#q').value = f.q;
-    document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === f.mode; });
     $('#noiso').checked = f.noIso;
   }
 
@@ -1052,9 +1005,6 @@
     $('#q').addEventListener('input', debounce(e => {
       f.q = e.target.value; tokens = f.q.toLowerCase().split(/[\s,;]+/).filter(Boolean); update();
     }, 150));
-    document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => {
-      f.mode = r.value; defaultSort(); syncControls(); update();
-    }));
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
     $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); update(); });
     $('#lsstudy').addEventListener('change', e => { lsStudy = e.target.value; fillModeSelect(); renderLandscape(); });
@@ -1088,15 +1038,10 @@
     const out = [];
     const num = v => (v === null ? '' : v === Infinity ? 'inf' : String(v));
     const colName = n => (n === 'HeLa' ? 'HeLa_zecha2018' : n) + '_half_life_h';
-    if (f.mode === 'wide') {
-      const ls = LINES.filter((n, i) => f.lines[i]);
-      out.push(['gene', 'uniprot', ...ls.map(colName), 'short_lived_in_n_li2021_lines'].join('\t'));
-      for (const r of view) {
-        out.push([r.gene, r.acc, ...LINES.map((n, i) => f.lines[i] ? (r.cells[i] ? (r.cells[i].hl === null ? 'no_half_life' : num(r.cells[i].hl)) : '') : null).filter(v => v !== null), hasLi(r) ? r.nsl : ''].join('\t'));
-      }
-    } else {
-      out.push(['gene', 'uniprot', 'study', 'cell_line', 'half_life_h', 'signal_left_at_8h', 'r_squared', 'fit', 'peptides', 'short_lived'].join('\t'));
-      for (const m of view) out.push([m.gene, m.acc, studyOf(m.line), LINES[m.line], num(m.hl), num(m.rem8), num(m.r2), m.model, num(m.npep), m.line === HELA ? '' : m.sl ? 1 : 0].join('\t'));
+    const ls = LINES.filter((n, i) => f.lines[i]);
+    out.push(['gene', 'uniprot', ...ls.map(colName), 'short_lived_in_n_li2021_lines'].join('\t'));
+    for (const r of view) {
+      out.push([r.gene, r.acc, ...LINES.map((n, i) => f.lines[i] ? (r.cells[i] ? (r.cells[i].hl === null ? 'no_half_life' : num(r.cells[i].hl)) : '') : null).filter(v => v !== null), hasLi(r) ? r.nsl : ''].join('\t'));
     }
     const text = out.join('\n'), st = $('#copystatus');
     try {

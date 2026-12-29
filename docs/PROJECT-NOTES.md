@@ -22,10 +22,11 @@ The site is live. Zecha et al. 2018 was added after the last push noted here, so
 
 ## What the site does
 
-**Table.** All 11,747 detected entries, 25 rows a page, sortable. Two layouts: one row per
-protein with a column per cell line, or one row per measurement. Search by gene symbol or
+**Table.** All 12,261 detected entries, 25 rows a page, sortable. One row per protein with a
+column per cell line. Search by gene symbol or
 accession. Filters: gene ontology term, hide isoforms. "Copy table" puts the current view
-on the clipboard.
+on the clipboard; links beside it download `measurements.csv` and `zecha2018.csv` in full.
+**Their column names are explained in `index.html`, so update that text if an exporter changes them.**
 
 **Ranked curve.** Every protein with a fitted half-life as one point, ordered shortest to
 longest, 8 h cutoff marked, log or linear axis. Drawn as a curve per cell line, a combined
