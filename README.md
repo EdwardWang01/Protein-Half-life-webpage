@@ -13,6 +13,11 @@ together without flattening those differences away.
 
 Right now it holds one study. The schema was built for many.
 
+Picking the project up after a break: `docs/PROJECT-NOTES.md` has the current
+state, the decisions behind it, what is unresolved and what to do next —
+including how to add a second study. `CLAUDE.md` lists the handful of things
+that are easy to break.
+
 ## The data
 
 Li et al. 2021 (*Molecular Cell*), a cycloheximide-chase experiment in four
