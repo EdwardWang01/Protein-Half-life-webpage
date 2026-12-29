@@ -199,7 +199,8 @@ td.dim > * { opacity: 0.4; }
 .status { font-size: 13px; color: var(--ink-2); min-height: 20px; }
 
 /* ---------- detail ---------- */
-.detail { position: sticky; top: 16px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+/* minmax(0, 1fr) lets a column get narrower than the chart already drawn in it. */
+.detail { position: sticky; top: 16px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .detail header h2 { font-size: 22px; line-height: 1.2; }
 .detail header p { margin-top: 2px; font-size: 13.5px; color: var(--ink-2); }
 /* What the protein is, set apart from the measurements so the two are not confused:
@@ -252,11 +253,22 @@ tr.studies th b { display: block; color: var(--ink); font-size: 13px; }
 tr.studies th span { font-weight: 400; font-size: 12px; }
 table.data th.first, table.data td.first { border-left: 1px solid var(--axis); }
 tr.studies th.first { text-align: right; }
-.study { display: grid; gap: 12px; min-width: 0; border-top: 1px solid var(--axis); padding-top: 12px; }
-.study > div { display: grid; gap: 12px; min-width: 0; }
+.study { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; border-top: 1px solid var(--axis); padding-top: 12px; }
+.study > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .study h3 span { font-weight: 400; color: var(--ink-2); }
 .study .readings li:first-child { border-top: 0; padding-top: 0; }
-.study .absent-note, .compare { font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
+.studyswitch { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.studyswitch label { position: relative; }
+.studyswitch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.studyswitch label > span { display: block; padding: 7px 11px; border: 1px solid var(--axis); border-radius: 8px; line-height: 1.35; }
+.studyswitch b { display: block; font-size: 13.5px; font-weight: 650; }
+.studyswitch small { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.studyswitch input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.studyswitch input:checked + span small { color: inherit; }
+.studyswitch input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.studyswitch input:disabled { cursor: default; }
+.studyswitch input:disabled + span { border-style: dashed; color: var(--ink-2); }
+.compare { font-size: 13px; color: var(--ink-2); text-wrap: pretty; }
 .curve-legend i.dash { border-top-style: dashed; }
 .curve-legend i.dash::after { background: var(--surface); box-shadow: inset 0 0 0 2px var(--c); }
 .tip .r.dash i { border-top-style: dashed; }
@@ -272,7 +284,7 @@ select:disabled { opacity: 0.6; }
 .about dd { margin: 0; color: var(--ink-2); }
 footer { padding-bottom: 36px; font-size: 13px; color: var(--ink-2); }
 
-/* Two studies make the panel taller than the window. While it is sticky it scrolls on its own;
+/* The panel can be taller than the window. While it is sticky it scrolls on its own;
    otherwise its lower half would be out of reach beside a long table. */
 @media (min-width: 1081px) {
   .detail { max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: auto; }

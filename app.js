@@ -502,6 +502,7 @@
     tokens = term.toLowerCase().split(/[\s,;]+/).filter(Boolean);
     $('#q').value = term;
     selected = acc;
+    dStudy = lsStudy;   // a point clicked on one study's curve opens that study
     update();
     renderDetail();
     $('#detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -802,6 +803,45 @@
     box.append(h('p', 'fn-src', 'Description from UniProt'));
   }
 
+  // The panel shows one study at a time, so it stays the same length however many are added. Each
+  // button carries that study's own values, which keeps the comparison in view. To add a study:
+  // an entry here, a #d-study-<id> section in index.html, and its shard kind in loadShard.
+  const STUDIES = [
+    { id: 'li', name: 'Li 2021', kind: 'tc', has: hasLi, draw: () => renderCurves(), summary: r => {
+      const hs = r.cells.slice(0, N_LI).filter(m => m && m.hl !== null).map(m => m.hl);
+      if (!hs.length) return 'none fitted';
+      const lo = fmtHl(Math.min(...hs)), hi = fmtHl(Math.max(...hs));
+      return (lo === hi ? lo : `${lo}–${hi}`) + ' h';
+    } },
+    { id: 'zecha', name: 'Zecha 2018', kind: 'tcz', has: r => !!r.cells[HELA], draw: () => renderZecha(),
+      summary: r => (r.cells[HELA].hl === Infinity ? '∞' : fmtHl(r.cells[HELA].hl) + ' h') },
+  ];
+  // The viewer's choice carries over from protein to protein. Where the protein is missing from
+  // that study, another one is shown without forgetting the choice.
+  let dStudy = 'li';
+  const activeStudy = r => STUDIES.find(s => s.id === dStudy && s.has(r)) || STUDIES.find(s => s.has(r));
+
+  function renderStudySwitch(r) {
+    const box = $('#d-studies'), cur = activeStudy(r);
+    box.replaceChildren();
+    for (const s of STUDIES) {
+      const has = s.has(r), lab = h('label'), inp = h('input'), body = h('span');
+      inp.type = 'radio'; inp.name = 'dstudy'; inp.value = s.id; inp.checked = s === cur; inp.disabled = !has;
+      body.append(h('b', '', s.name), h('small', '', has ? s.summary(r) : 'not quantified'));
+      inp.addEventListener('change', () => { dStudy = s.id; showStudy(r); });
+      lab.append(inp, body); box.append(lab);
+    }
+  }
+  function showStudy(r) {
+    const cur = activeStudy(r), token = detailToken;
+    for (const s of STUDIES) $('#d-study-' + s.id).hidden = s !== cur;
+    // Only the study on screen is fetched. A late arrival is dropped if either has changed.
+    if (!shardReady(cur.kind, r.base)) {
+      loadShard(cur.kind, r.base).then(() => { if (token === detailToken && activeStudy(r) === cur) cur.draw(); });
+    }
+    cur.draw();
+  }
+
   let detailToken = 0;
   function renderDetail() {
     const r = byAcc.get(selected);
@@ -809,12 +849,6 @@
     // Pull in this protein's shards, then redraw only the parts that were waiting on them.
     // The token drops a late arrival whose protein is no longer the selected one.
     const token = ++detailToken;
-    if (!shardReady('tc', r.base)) {
-      loadShard('tc', r.base).then(() => { if (token === detailToken) renderCurves(); });
-    }
-    if (!shardReady('tcz', r.base)) {
-      loadShard('tcz', r.base).then(() => { if (token === detailToken) renderZecha(); });
-    }
     if (!shardReady('fn', r.base)) {
       loadShard('fn', r.base).then(() => { if (token === detailToken) renderFunc(r); });
     }
@@ -834,10 +868,8 @@
       others.forEach(x => { const b = h('button', '', x); b.type = 'button'; b.addEventListener('click', () => choose(x, false)); sib.append(b); });
     }
     const lg = $('#d-legend'); lg.replaceChildren();
-    const li = hasLi(r);
-    $('#d-li-none').hidden = li;
-    $('#d-li').hidden = !li;
-    $('#d-compare').hidden = !(li && r.cells[HELA]);
+    $('#d-compare').hidden = STUDIES.filter(s => s.has(r)).length < 2;
+    renderStudySwitch(r);
     LI_LINES.forEach((n, i) => { if (!r.cells[i]) return; const s = h('span'); s.style.setProperty('--c', `var(--c-${n})`); s.append(h('i'), document.createTextNode(n)); lg.append(s); });
 
     const ul = $('#d-readings'); ul.replaceChildren();
@@ -851,8 +883,7 @@
       else if (m) li.append(h('span', 'meta', `${pep(m.npep)} quantified`));
       ul.append(li);
     });
-    renderCurves();
-    renderZecha();
+    showStudy(r);
   }
   function curvesWaiting(box, kind, base) {
     const state = shardState.get(kind + ':' + shardOf(base));
@@ -890,8 +921,6 @@
     const r = byAcc.get(selected), m = r.cells[HELA];
     const box = $('#curvesz'), vals = $('#d-valsz'), ul = $('#d-readingsz');
     box.replaceChildren(); vals.replaceChildren(); ul.replaceChildren();
-    $('#d-z').hidden = !m;
-    $('#d-z-none').hidden = !!m;
     if (!m) return;
     const rd = zReading(m), li = h('li'), nm = h('span', 'nm'), sw = h('span', 'swatch');
     sw.style.setProperty('--c', 'var(--c-HeLa)');
@@ -1045,14 +1074,11 @@
 
     let lastLsW = 0;
     new ResizeObserver(debounce(() => {
-      const cw = $('#curves').clientWidth, lw = $('#landscape').clientWidth;
+      const lw = $('#landscape').clientWidth;
       if (lw !== lastLsW) { lastLsW = lw; renderLandscape(); }
-      const sel = byAcc.get(selected);
-      const ready = sel && shardReady('tc', sel.base);
-      if (ready && cw && !$('#curves svg')) renderCurves();
-      else if (ready && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
-      const zs = $('#curvesz svg'), zw = $('#curvesz').clientWidth;
-      if (zs && zw && Math.abs(zs.getAttribute('width') - zw) > 2) renderZecha();
+      const r = byAcc.get(selected), cur = activeStudy(r);
+      const box = $(`#d-study-${cur.id} .curves`), svg = $('svg', box);
+      if (box.clientWidth && shardReady(cur.kind, r.base) && (!svg || Math.abs(svg.getAttribute('width') - box.clientWidth) > 2)) cur.draw();
     }, 120)).observe(document.body);
   }
 

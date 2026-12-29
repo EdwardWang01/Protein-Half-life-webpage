@@ -122,21 +122,20 @@
       </header>
       <div class="func" id="d-func" hidden></div>
       <div class="siblings" id="d-sib" hidden></div>
-      <p class="compare" id="d-compare" hidden>Measured in both studies. The methods and cells differ, so the values are not expected to agree.</p>
-      <section class="study" aria-label="Li 2021">
-        <h3>Li 2021 <span>· cycloheximide chase, 8 h</span></h3>
-        <p class="absent-note" id="d-li-none" hidden>Not quantified in this study.</p>
-        <div id="d-li">
+      <div class="studyswitch" id="d-studies" role="radiogroup" aria-label="Study shown"></div>
+      <p class="compare" id="d-compare" hidden>The methods and cells differ between studies, so the values are not expected to agree.</p>
+      <section class="study" id="d-study-li" aria-label="Li 2021">
+        <h3>Cycloheximide chase <span>· 8 h, four cell lines</span></h3>
+        <div>
           <div class="curve-legend" id="d-legend"></div>
           <div class="curves" id="curves"></div>
           <ul class="readings" id="d-readings"></ul>
           <details class="vals"><summary>Show chart values</summary><div id="d-vals"></div></details>
         </div>
       </section>
-      <section class="study" aria-label="Zecha 2018">
-        <h3>Zecha 2018 <span>· pulsed SILAC, 48 h</span></h3>
-        <p class="absent-note" id="d-z-none" hidden>Not quantified in this study.</p>
-        <div id="d-z">
+      <section class="study" id="d-study-zecha" aria-label="Zecha 2018" hidden>
+        <h3>Pulsed SILAC <span>· 48 h, HeLa</span></h3>
+        <div>
           <ul class="readings" id="d-readingsz"></ul>
           <div class="curve-legend" style="--c: var(--c-HeLa)"><span><i></i>old label left</span><span><i class="dash"></i>new label taken up</span></div>
           <div class="curves" id="curvesz"></div>

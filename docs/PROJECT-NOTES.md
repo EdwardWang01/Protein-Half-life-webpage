@@ -83,6 +83,11 @@ exactly one of the accessions Li reported for that protein (693 cases). Where se
 its own row and the panel links the entries. The rule is `row_acc` in `export_web.py`; the
 database keeps the published group whole.
 
+**The protein panel shows one study at a time**, chosen with a switch whose buttons carry each
+study's values, so the panel does not grow as studies are added. The choice carries over between
+proteins, and clicking a point on a study's ranked curve opens that study. Studies are listed in
+`STUDIES` in `app.js`; only the one on screen has its curves fetched.
+
 **The ranked curve shows one study at a time.** Its linear axis stops at the 99th percentile for
 Zecha, because a few half-lives run to thousands of hours.
 
@@ -174,7 +179,8 @@ What it needs:
    Write `load_mathieson2018.py` beside it rather than generalising the first one.
 2. A validation script per study, checking against values stated in that paper.
 3. Page support. `app.js` now handles two studies, but by name (`N_LI`, `HELA`,
-   `parseZecha`, `renderZecha`). A third is the point to turn those into a list of studies.
+   `parseZecha`, `renderZecha`). The protein panel already works from a list (`STUDIES`); a third
+   study is the point to move the table and ranked curve onto it too.
 4. A decision about comparison. Showing two methods side by side for one protein is
    useful; a combined number would be wrong. The UI must make the method visible at the
    point of comparison, not in a footnote.
