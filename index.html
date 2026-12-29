@@ -59,15 +59,6 @@
     </div>
 
     <div class="row">
-      <fieldset class="field">
-        <legend>Cell lines</legend>
-        <div class="chips" id="chips">
-          <button type="button" class="chip" data-line="0" aria-pressed="true" style="--c: var(--c-U2OS)"><i></i>U2OS</button>
-          <button type="button" class="chip" data-line="1" aria-pressed="true" style="--c: var(--c-HEK293T)"><i></i>HEK293T</button>
-          <button type="button" class="chip" data-line="2" aria-pressed="true" style="--c: var(--c-HCT116)"><i></i>HCT116</button>
-          <button type="button" class="chip" data-line="3" aria-pressed="true" style="--c: var(--c-RPE1)"><i></i>RPE1</button>
-        </div>
-      </fieldset>
       <div class="field">
         <label for="status">Show</label>
         <select id="status">
@@ -77,14 +68,6 @@
           <option value="all">Everything detected</option>
         </select>
       </div>
-      <fieldset class="field">
-        <legend>Half-life range (hours)</legend>
-        <div class="range">
-          <input id="hlmin" type="number" min="0" max="40" step="0.5" placeholder="min" aria-label="Minimum half-life in hours">
-          <span class="muted" aria-hidden="true">to</span>
-          <input id="hlmax" type="number" min="0" max="40" step="0.5" placeholder="max" aria-label="Maximum half-life in hours">
-        </div>
-      </fieldset>
       <div class="field" id="minshort-field">
         <label for="minshort">Short-lived in (all 4 lines)</label>
         <select id="minshort">
@@ -130,7 +113,7 @@
     <div class="ls-head">
       <div>
         <h2>Every protein, ranked by half-life</h2>
-        <p class="ls-sub">Each point is one protein, ordered from shortest to longest half-life. Only proteins with a fitted half-life appear. The cell-line buttons and “Hide isoform entries” apply here; the “Show” and half-life-range filters do not. Hover a marked point to read it.</p>
+        <p class="ls-sub">Each point is one protein, ordered from shortest to longest half-life. Only proteins with a fitted half-life appear. This always shows every protein, whatever the table is filtered to, so you can see where a selection sits. Hover a marked point to read it, or click one to search for that protein and load its decay curves below.</p>
       </div>
       <div class="ls-opts">
         <div class="field">

@@ -28,7 +28,9 @@
   const median = a => { const s = a.slice().sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
 
   // ---------- state ----------
-  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], status: 'short', hlMin: null, hlMax: null, minShort: 0, noIso: false });
+  // `lines` is kept in the filter state and is always all four: the per-cell-line buttons were
+  // removed from the page, and the ranked curve's own menu is now the only cell-line control.
+  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], status: 'short', minShort: 0, noIso: false });
   let f = defaults();
   let sort = { key: 'minhl', dir: 1 };
   let page = 0, pageSize = 50;
@@ -100,8 +102,6 @@
     if (f.status === 'short' && !m.sl) return false;
     if (f.status === 'reported' && m.hl === null) return false;
     if (f.status === 'nohl' && m.hl !== null) return false;
-    if (f.hlMin !== null && (m.hl === null || m.hl < f.hlMin)) return false;
-    if (f.hlMax !== null && (m.hl === null || m.hl > f.hlMax)) return false;
     return true;
   }
   function passesRow(r) {
@@ -450,6 +450,17 @@
     return hits;
   }
 
+  // Put a protein in the search box and select it, as if the viewer had typed it themselves.
+  function pickProtein(term, acc) {
+    f.q = term;
+    tokens = term.toLowerCase().split(/[\s,;]+/).filter(Boolean);
+    $('#q').value = term;
+    selected = acc;
+    update();
+    renderDetail();
+    $('#detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
   function renderLandscape() {
     const box = $('#landscape');
     box.replaceChildren();
@@ -597,7 +608,7 @@
         tip.style.left = Math.max(0, Math.min(m.px + 14, W - w)) + 'px';
         tip.style.top = Math.max(0, m.py - ht_ - 12) + 'px';
       };
-      area.addEventListener('pointermove', e => {
+      const nearest = e => {
         const b = svg.getBoundingClientRect();
         const mx = e.clientX - b.left, my = e.clientY - b.top;
         let best = null, bd = 15 * 15;
@@ -605,9 +616,23 @@
           const dx = m.px - mx, dy = m.py - my, d = dx * dx + dy * dy;
           if (d < bd) { bd = d; best = m; }
         }
-        if (best) show(best); else hide();
+        return best;
+      };
+      let under = null;
+      area.addEventListener('pointermove', e => {
+        under = nearest(e);
+        area.style.cursor = under ? 'pointer' : 'default';
+        if (under) show(under); else hide();
       });
-      area.addEventListener('pointerleave', hide);
+      area.addEventListener('pointerleave', () => { under = null; hide(); });
+      // Clicking a marked point searches for it, which filters the table and swaps the decay
+      // curves below to that protein. The search box is the single place "which protein" lives,
+      // so the click writes there rather than keeping a second kind of selection.
+      area.addEventListener('click', e => {
+        const m = nearest(e) || under;
+        if (!m) return;
+        pickProtein(m.p.gene || m.p.acc, m.p.acc);
+      });
     }
 
     // Legend
@@ -821,15 +846,11 @@
   function syncControls() {
     $('#q').value = f.q;
     document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === f.mode; });
-    document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(f.lines[+c.dataset.line])));
     $('#status').value = f.status;
-    $('#hlmin').value = f.hlMin === null ? '' : f.hlMin;
-    $('#hlmax').value = f.hlMax === null ? '' : f.hlMax;
     $('#minshort').value = String(f.minShort);
     $('#noiso').checked = f.noIso;
     $('#minshort-field').hidden = f.mode !== 'wide';
   }
-  function numOrNull(v) { const x = parseFloat(v); return Number.isFinite(x) ? x : null; }
 
   function init() {
     // header figures come from the data, not typed in
@@ -846,15 +867,7 @@
     document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => {
       f.mode = r.value; defaultSort(); syncControls(); update();
     }));
-    document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
-      const i = +c.dataset.line;
-      if (f.lines[i] && f.lines.filter(Boolean).length === 1) return; // keep at least one cell line on
-      f.lines[i] = !f.lines[i]; c.setAttribute('aria-pressed', String(f.lines[i]));
-      fillModeSelect(); update();
-    }));
     $('#status').addEventListener('change', e => { f.status = e.target.value; update(); });
-    $('#hlmin').addEventListener('input', e => { f.hlMin = numOrNull(e.target.value); update(); });
-    $('#hlmax').addEventListener('input', e => { f.hlMax = numOrNull(e.target.value); update(); });
     $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
     $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); update(); });

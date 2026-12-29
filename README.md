@@ -54,11 +54,9 @@ This is exactly why the schema never averages across studies.
 
 Below the filters, every protein with a fitted half-life appears as one point on
 a single curve, ordered shortest to longest, with the 8 h cutoff marked. The
-**Curve** menu draws a separate curve per selected cell line, a single combined
-curve (median per protein), or one chosen cell line on its own. Only cell lines
-that are switched on are offered, so that menu and the cell-line buttons can
-never disagree; switching off the line being shown falls back to separate
-curves. The axis can be log or linear.
+**Curve** menu draws a separate curve for each of the four cell lines, a single
+combined curve (median per protein), or one chosen cell line on its own. The
+axis can be log or linear.
 
 Note that the curve always shows the whole population, even when the table is
 filtered. That is the point of it: somewhere to see where your selection sits.
@@ -77,6 +75,11 @@ Hovering any marked point names the protein, its accession, its cell line and
 where it sits in the ranking — "CDK4, 3.9 h, HCT116, shorter-lived than 85% of
 HCT116 proteins". Unmarked points do not respond; hit-testing 1,900 of them
 would be noise rather than help.
+
+**Clicking a marked point searches for that protein**, which filters the table
+to it and loads its decay curves in the panel below. The search box is the only
+place "which protein" lives, so a click writes there rather than introducing a
+second kind of selection that could disagree with it.
 
 Choosing a gene ontology term also **filters the table** to that term's members,
 so the set can be read as a list and copied, not only seen as a shape.
