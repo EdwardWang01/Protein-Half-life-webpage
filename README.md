@@ -50,6 +50,19 @@ which is itself a perturbation. An apparent half-life under translational arrest
 is not the same quantity as turnover measured by pulsed SILAC in growing cells.
 This is exactly why the schema never averages across studies.
 
+### What the page lets you change
+
+Deliberately little: a search box, the table layout, a gene ontology term and an
+isoform toggle, plus the ranked curve's own axis and cell-line menus.
+
+Earlier versions also had cell-line buttons, a half-life range, a "Show" status
+filter and a cross-cell-line consistency filter. They went because the ranked
+curve answers the same questions better, and because the "Show" filter defaulted
+to short-lived only — the page opened on 1,017 of its 6,418 fitted half-lives,
+and searching a long-lived protein returned nothing at all. **The table now
+shows every detected entry by default**, and half-life status is read from the
+row, where it is per cell line, rather than filtered on globally.
+
 ### The ranked curve
 
 Below the filters, every protein with a fitted half-life appears as one point on
@@ -104,7 +117,7 @@ of the same protein are both quantified in the same cell line. The site has a
 ```
 index.html              the page
 style.css
-app.js                  filtering, sorting, histogram, decay curves
+app.js                  filtering, sorting, ranked curve, decay curves
 data/
   measurements.csv      36,021 rows, one per protein × cell line
   timecourses.json      16 time-course values per measurement, lazily loaded

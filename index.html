@@ -59,24 +59,6 @@
     </div>
 
     <div class="row">
-      <div class="field">
-        <label for="status">Show</label>
-        <select id="status">
-          <option value="short" selected>Short-lived (8 h or less)</option>
-          <option value="reported">Any fitted half-life</option>
-          <option value="nohl">Detected, no half-life fitted</option>
-          <option value="all">Everything detected</option>
-        </select>
-      </div>
-      <div class="field" id="minshort-field">
-        <label for="minshort">Short-lived in (all 4 lines)</label>
-        <select id="minshort">
-          <option value="0" selected>Any number of lines</option>
-          <option value="2">2 or more lines</option>
-          <option value="3">3 or more lines</option>
-          <option value="4">All 4 lines</option>
-        </select>
-      </div>
       <div class="field grow">
         <label for="goterm">Gene ontology term</label>
         <select id="goterm" disabled><option value="">Loading terms…</option></select>
@@ -94,18 +76,6 @@
       <span><span class="none">none</span> detected, no half-life fitted</span>
       <span><span class="absent">·</span> not detected in this cell line</span>
       <span id="copystatus" class="status" role="status" aria-live="polite"></span>
-    </div>
-  </section>
-
-  <section class="card overview" aria-label="Summary of the current selection">
-    <div>
-      <h2>Current selection</h2>
-      <div class="summary" id="summary" aria-live="polite"></div>
-    </div>
-    <div class="hist-wrap">
-      <div class="hist-title">Fitted half-lives in the selection (hours)</div>
-      <div class="hist-legend"><span><i style="background: var(--mark-short)"></i>8 h or less</span><span><i style="background: var(--mark-rest)"></i>above 8 h</span></div>
-      <div id="hist"></div>
     </div>
   </section>
 

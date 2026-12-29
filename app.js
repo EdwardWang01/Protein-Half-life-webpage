@@ -30,7 +30,7 @@
   // ---------- state ----------
   // `lines` is kept in the filter state and is always all four: the per-cell-line buttons were
   // removed from the page, and the ranked curve's own menu is now the only cell-line control.
-  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], status: 'short', minShort: 0, noIso: false });
+  const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], noIso: false });
   let f = defaults();
   let sort = { key: 'minhl', dir: 1 };
   let page = 0, pageSize = 50;
@@ -38,7 +38,7 @@
   let tokens = [];
 
   let ROWS = [], byAcc = new Map(), byBase = new Map(), tc = null;
-  let view = [], matched = [];
+  let view = [];
 
   // ---------- load ----------
   async function load() {
@@ -97,17 +97,15 @@
   }
 
   // ---------- filtering and sorting ----------
+  // Every measurement of an enabled cell line shows. The table used to filter on half-life status
+  // and defaulted to short-lived only, which hid 5 of every 6 fitted values and made a search for a
+  // long-lived protein come back empty. Status is now shown per cell line in the row, not filtered on.
   function passesMeas(m) {
-    if (!f.lines[m.line]) return false;
-    if (f.status === 'short' && !m.sl) return false;
-    if (f.status === 'reported' && m.hl === null) return false;
-    if (f.status === 'nohl' && m.hl !== null) return false;
-    return true;
+    return f.lines[m.line];
   }
   function passesRow(r) {
     if (f.noIso && r.iso) return false;
     if (goSet && !goSet.has(r.base)) return false;
-    if (f.mode === 'wide' && r.nsl < f.minShort) return false;
     if (tokens.length) {
       const g = r.gene.toLowerCase(), a = r.acc.toLowerCase();
       if (!tokens.some(t => g.startsWith(t) || a.startsWith(t))) return false;
@@ -141,20 +139,20 @@
     }
   }
   function compute() {
-    view = []; matched = [];
+    view = [];
     for (const r of ROWS) {
       if (!passesRow(r)) continue;
       if (f.mode === 'wide') {
         let any = false;
         for (let i = 0; i < 4; i++) {
           const m = r.cells[i];
-          if (m && passesMeas(m)) { any = true; matched.push(m); }
+          if (m && passesMeas(m)) { any = true; }
         }
         if (any) view.push(r);
       } else {
         for (let i = 0; i < 4; i++) {
           const m = r.cells[i];
-          if (m && passesMeas(m)) { view.push(m); matched.push(m); }
+          if (m && passesMeas(m)) view.push(m);
         }
       }
     }
@@ -227,7 +225,7 @@
     const body = h('tbody');
     const slice = view.slice(page * pageSize, (page + 1) * pageSize);
     if (!slice.length) {
-      const tr = h('tr'), td = h('td', 'empty', 'No entries match these filters. Try widening the half-life range, turning on more cell lines, or changing “Show”.');
+      const tr = h('tr'), td = h('td', 'empty', 'No entries match. Check the spelling in the search box, or clear the gene ontology term.');
       td.colSpan = cols.length; tr.append(td); body.append(tr);
     }
     for (const item of slice) {
@@ -282,73 +280,6 @@
     lab.append(sel); p.append(lab);
   }
 
-  // ---------- summary and histogram ----------
-  function renderSummary() {
-    const box = $('#summary');
-    box.replaceChildren();
-    const mk = (parts) => { const p = h('p'); for (const x of parts) p.append(typeof x === 'string' ? document.createTextNode(x) : x); return p; };
-    const b = t => h('b', '', t);
-    const noun = f.mode === 'wide' ? 'protein entries' : 'measurements';
-    box.append(mk([b(nf(view.length)), ' ' + noun + ' match']));
-    const hls = matched.filter(m => m.hl !== null).map(m => m.hl);
-    if (hls.length) {
-      box.append(mk(['Median half-life ', b(fmtHl(median(hls)) + ' h'), ' over ', b(nf(hls.length)), ' fitted values' + (f.mode === 'wide' ? ' in the selected cell lines' : '')]));
-      const sl = hls.filter(v => v <= CUTOFF).length;
-      box.append(mk([b(nf(sl)), ' of these are short-lived (8 h or less)']));
-    } else {
-      box.append(mk(['No fitted half-lives in this selection.']));
-    }
-  }
-  function niceStep(max) {
-    for (const s of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) if (max / s <= 5) return s;
-    return 1000;
-  }
-  function renderHist() {
-    const box = $('#hist');
-    box.replaceChildren();
-    const vals = matched.filter(m => m.hl !== null).map(m => m.hl);
-    if (!vals.length) { box.append(h('p', 'muted', 'Nothing to plot for this selection.')); return; }
-    const NB = 34, bins = new Array(NB).fill(0);
-    vals.forEach(v => { bins[Math.min(NB - 1, Math.max(0, Math.ceil(v) - 1))]++; });
-    const W = Math.max(280, box.clientWidth), H = 166, mg = { l: 40, r: 8, t: 12, b: 38 };
-    const pw = W - mg.l - mg.r, ph = H - mg.t - mg.b, bw = pw / NB;
-    const maxC = Math.max(...bins), step = niceStep(maxC), top = Math.ceil(maxC / step) * step;
-    const y = c => mg.t + ph - (c / top) * ph;
-    const svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Histogram of ${vals.length} fitted half-lives, 1 hour bins` }, box);
-    for (let c = 0; c <= top; c += step) {
-      svgEl('line', { x1: mg.l, x2: W - mg.r, y1: y(c), y2: y(c), class: c === 0 ? 'ax' : 'gr' }, svg);
-      const t = svgEl('text', { x: mg.l - 6, y: y(c) + 4, 'text-anchor': 'end' }, svg); t.textContent = nf(c);
-    }
-    for (let t = 0; t <= 32; t += 8) {
-      const x = mg.l + t * bw;
-      const tx = svgEl('text', { x, y: H - mg.b + 15, 'text-anchor': 'middle' }, svg); tx.textContent = t;
-    }
-    const xt = svgEl('text', { x: mg.l + pw / 2, y: H - 2, 'text-anchor': 'middle' }, svg); xt.textContent = 'Half-life (hours)';
-    const tipBox = $('.hist-wrap');
-    let tip = $('.tip', tipBox); if (tip) tip.remove();
-    tip = h('div', 'tip'); tip.hidden = true; tipBox.append(tip);
-    const barW = Math.min(24, bw - 2);
-    bins.forEach((c, b) => {
-      const x0 = mg.l + b * bw + (bw - barW) / 2;
-      if (c > 0) {
-        const hh = mg.t + ph - y(c), r = Math.min(4, barW / 2, hh);
-        const d = `M${x0},${y(0)} V${y(c) + r} Q${x0},${y(c)} ${x0 + r},${y(c)} H${x0 + barW - r} Q${x0 + barW},${y(c)} ${x0 + barW},${y(c) + r} V${y(0)} Z`;
-        svgEl('path', { d, fill: b < CUTOFF ? 'var(--mark-short)' : 'var(--mark-rest)' }, svg);
-      }
-      const hit = svgEl('rect', { x: mg.l + b * bw, y: mg.t, width: bw, height: ph, fill: 'transparent', tabindex: 0, 'aria-label': `${b} to ${b + 1} hours: ${c} measurements` }, svg);
-      const show = () => {
-        tip.replaceChildren(h('div', 't', `${b}–${b + 1} h`), h('div', '', `${nf(c)} ${c === 1 ? 'measurement' : 'measurements'}`));
-        tip.hidden = false;
-        const left = Math.min(Math.max(0, mg.l + b * bw - 40), Math.max(0, W - 150));
-        tip.style.left = left + 'px'; tip.style.top = '30px';
-      };
-      hit.addEventListener('pointerenter', show); hit.addEventListener('focus', show);
-      hit.addEventListener('pointerleave', () => { tip.hidden = true; }); hit.addEventListener('blur', () => { tip.hidden = true; });
-    });
-    const cx = mg.l + CUTOFF * bw;
-    svgEl('line', { x1: cx, x2: cx, y1: mg.t - 4, y2: y(0), class: 'ref' }, svg);
-    const lb = svgEl('text', { x: cx + 5, y: mg.t + 6 }, svg); lb.textContent = '8 h cutoff';
-  }
 
   // ---------- landscape: every protein ranked by half-life ----------
   // One curve per cell line (or one combined curve), x = rank as a percentage of the proteins
@@ -840,16 +771,13 @@
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   function update(resetPage = true) {
     if (resetPage) page = 0;
-    compute(); renderGrid(); renderPager(); renderSummary(); renderHist(); renderLandscape();
+    compute(); renderGrid(); renderPager(); renderLandscape();
   }
   function defaultSort() { sort = f.mode === 'wide' ? { key: 'minhl', dir: 1 } : { key: 'hl', dir: 1 }; }
   function syncControls() {
     $('#q').value = f.q;
     document.querySelectorAll('input[name="mode"]').forEach(r => { r.checked = r.value === f.mode; });
-    $('#status').value = f.status;
-    $('#minshort').value = String(f.minShort);
     $('#noiso').checked = f.noIso;
-    $('#minshort-field').hidden = f.mode !== 'wide';
   }
 
   function init() {
@@ -867,8 +795,6 @@
     document.querySelectorAll('input[name="mode"]').forEach(r => r.addEventListener('change', () => {
       f.mode = r.value; defaultSort(); syncControls(); update();
     }));
-    $('#status').addEventListener('change', e => { f.status = e.target.value; update(); });
-    $('#minshort').addEventListener('change', e => { f.minShort = +e.target.value; update(); });
     $('#noiso').addEventListener('change', e => { f.noIso = e.target.checked; update(); });
     $('#goterm').addEventListener('change', e => { setGoTerm(e.target.value); update(); });
     $('#lsmode').addEventListener('change', e => { lsMode = e.target.value; renderLandscape(); });
@@ -887,10 +813,9 @@
     update();
     renderDetail();
 
-    let lastW = 0, lastLsW = 0;
+    let lastLsW = 0;
     new ResizeObserver(debounce(() => {
-      const w = $('#hist').clientWidth, cw = $('#curves').clientWidth, lw = $('#landscape').clientWidth;
-      if (w !== lastW) { lastW = w; renderHist(); }
+      const cw = $('#curves').clientWidth, lw = $('#landscape').clientWidth;
       if (lw !== lastLsW) { lastLsW = lw; renderLandscape(); }
       if (tc && cw && !$('#curves svg')) renderCurves();
       else if (tc && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
