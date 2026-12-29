@@ -55,6 +55,40 @@ the supplementary tables above they carry an explicit reuse licence. Cite:
 > The Gene Ontology Consortium. The Gene Ontology knowledgebase in 2023.
 > *Genetics* 224(1):iyad031 (2023). https://doi.org/10.1093/genetics/iyad031
 
+## Protein names and function descriptions
+
+`data/function.json` is built by `pipeline/build_function.py` from a UniProtKB
+export that is **not** committed here: it is 14 MB, of which we keep about a
+fifth, and UniProt re-releases it every eight weeks.
+
+| Field | Value |
+|---|---|
+| Endpoint | `https://rest.uniprot.org/uniprotkb/search` |
+| Query | `(organism_id:9606) AND (reviewed:true)` |
+| Fields | `accession,protein_name,cc_function` |
+| Format | `tsv`, paged at `size=500` |
+| Release used | `2026_04` (04-November-2026) |
+| Rows | 20,429 |
+| SHA-256 of the export | `1793186ec8dc474753419e3da1cb45a66f6dca51e9749b7b631a5d07318e0fb4` |
+
+Reviewed (Swiss-Prot) entries only, which is why coverage is 95.7% of the
+accessions in the data rather than 100%: the rest are unreviewed TrEMBL
+accessions with no curated description. 88.8% carry function text; the
+remainder have a name only. Isoform accessions have no entry of their own and
+resolve to their canonical accession.
+
+The build strips UniProt's evidence tags (`{ECO:...}`), citations
+(`(PubMed:...)`) and hedges (`(By similarity)`), then trims to whole sentences
+within about 260 characters. **The stored text is therefore an abridgement, not
+the UniProt record.** The page labels it "Description from UniProt" and links to
+the full entry.
+
+UniProtKB is released under CC BY 4.0. Cite:
+
+> The UniProt Consortium. UniProt: the Universal Protein Knowledgebase in 2025.
+> *Nucleic Acids Research* 53(D1):D609–D617 (2025).
+> https://doi.org/10.1093/nar/gkae1010
+
 ## Reuse
 
 The PMC record carries the NIH Public Access author-manuscript banner and does

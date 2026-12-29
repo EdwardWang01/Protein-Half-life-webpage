@@ -50,6 +50,18 @@ which is itself a perturbation. An apparent half-life under translational arrest
 is not the same quantity as turnover measured by pulsed SILAC in growing cells.
 This is exactly why the schema never averages across studies.
 
+### The selected protein
+
+Selecting a protein — from the table, the search box or a click on the ranked
+curve — fills a panel with its decay curve in each cell line, the fit behind
+each half-life, and a short description of what the protein does, taken from
+UniProt and labelled as such. The description is there for orientation; it is
+abridged, and the accession links to the full entry.
+
+Keep the two apart when reading: everything else in that panel was measured by
+Li et al., while the description is curated knowledge from elsewhere and says
+nothing about turnover.
+
 ### What the page lets you change
 
 Deliberately little: a search box, the table layout, a gene ontology term and an
@@ -122,12 +134,14 @@ data/
   measurements.csv      36,021 rows, one per protein × cell line
   timecourses.json      16 time-course values per measurement, lazily loaded
   go.json               1,491 gene ontology terms and their members, lazily loaded
+  function.json         protein names and function blurbs from UniProt, lazily loaded
 pipeline/
   schema.sql            SQLite schema
   load_li2021.py        supplementary tables  ->  SQLite
   validate_li2021.py    30 checks against values stated in the paper
   export_web.py         SQLite  ->  measurements.csv and timecourses.json
   build_go.py           SQLite + GO files  ->  go.json
+  build_function.py     measurements.csv + UniProt export  ->  function.json
   source/
     NIHMS1747401-supplement-Table_S1.xlsx
     NIHMS1747401-supplement-Table_S2.xlsx
@@ -173,6 +187,19 @@ checksums are in `pipeline/source/SOURCE.md`), then:
 ```
 python pipeline/build_go.py halflife.db go-basic.obo goa_human.gaf.gz data
 ```
+
+The protein descriptions are optional in the same way. Fetch the UniProt export
+described in `pipeline/source/SOURCE.md`, then:
+
+```
+python pipeline/build_function.py data/measurements.csv human_reviewed.tsv data
+```
+
+Note this one reads `data/measurements.csv` rather than the database, so it runs
+after step 3. It covers 95.7% of accessions; the rest are unreviewed TrEMBL
+entries with no curated description, and the page simply shows no blurb for
+them. Because UniProt re-releases every eight weeks, rebuilding will not
+reproduce the committed `function.json` byte for byte — unlike steps 1–3.
 
 On Windows, git may then report `data/measurements.csv` as modified. That is
 `core.autocrlf` rewriting line endings in the working copy, not a change in
@@ -252,6 +279,9 @@ the licence file says; that label applies to the code only.
 **The gene ontology data in `data/go.json`** derives from the Gene Ontology and
 UniProt-GOA, both released under CC BY 4.0 and cited in
 `pipeline/source/SOURCE.md`.
+
+**The protein descriptions in `data/function.json`** are abridged from
+UniProtKB/Swiss-Prot, also CC BY 4.0, and cited there too.
 
 ### Reuse of the source tables
 

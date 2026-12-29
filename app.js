@@ -33,11 +33,11 @@
   const defaults = () => ({ mode: 'wide', q: '', lines: [true, true, true, true], noIso: false });
   let f = defaults();
   let sort = { key: 'minhl', dir: 1 };
-  let page = 0, pageSize = 50;
+  let page = 0, pageSize = 25;
   let selected = DEFAULT_SELECTION;
   let tokens = [];
 
-  let ROWS = [], byAcc = new Map(), byBase = new Map(), tc = null;
+  let ROWS = [], byAcc = new Map(), byBase = new Map(), tc = null, fn = null;
   let view = [];
 
   // ---------- load ----------
@@ -60,6 +60,10 @@
       for (const rec of arr) tc.set(rec[0], rec.slice(1));
       renderDetail();
     }).catch(() => { $('#curves').textContent = 'Decay curves could not be loaded.'; });
+    fetch('data/function.json').then(r => r.json()).then(d => {
+      fn = d.entries;
+      renderDetail();
+    }).catch(() => { fn = null; });
     fetch('data/go.json').then(r => r.json()).then(d => {
       goData = d;
       fillGoSelect();
@@ -662,6 +666,19 @@
     const a = h('a', 'mono', r.acc); a.href = 'https://www.uniprot.org/uniprotkb/' + r.base + '/entry';
     const nDet = r.cells.filter(Boolean).length;
     sub.append(document.createTextNode('UniProt '), a, document.createTextNode(` · detected in ${nDet} of 4 cell lines`));
+    // What the protein is, from UniProt. Isoform accessions carry no entry of their own,
+    // so they fall back to the canonical one, which is what the UniProt link points at too.
+    const fnBox = $('#d-func'); fnBox.replaceChildren();
+    const ent = fn && (fn[r.acc] || fn[r.base]);
+    fnBox.hidden = !ent;
+    if (ent) {
+      const [name, blurb] = ent;
+      if (name) fnBox.append(h('div', 'fn-name', name));
+      if (blurb) fnBox.append(h('p', '', blurb));
+      const src = h('p', 'fn-src', 'Description from UniProt');
+      fnBox.append(src);
+    }
+
     const sib = $('#d-sib'); sib.replaceChildren();
     const others = (byBase.get(r.base) || []).filter(x => x !== r.acc);
     sib.hidden = !others.length;
