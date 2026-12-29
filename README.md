@@ -181,6 +181,7 @@ pipeline/
   load_zecha2018.py     adds Zecha 2018 to the SQLite database
   validate_zecha2018.py 20 checks against values stated in that paper
   export_web.py         SQLite  ->  the CSV files and curve shards
+  stamp_version.py      puts a version in index.html; run before committing
   build_go.py           SQLite + GO files  ->  go.json
   build_function.py     measurements.csv + UniProt export  ->  fn/ shards
   source/
@@ -235,6 +236,9 @@ python pipeline/validate_zecha2018.py halflife.db
 
 # 3. Regenerate the files the website loads
 python pipeline/export_web.py halflife.db data
+
+# 4. Stamp the new version into index.html, so browsers do not mix old and new files
+python pipeline/stamp_version.py
 ```
 
 Each command is a single line, so it works in bash and PowerShell alike.

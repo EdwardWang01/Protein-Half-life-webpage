@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Protein half-life explorer</title>
 <meta name="claude:search" content="A searchable, sortable table of protein half-lives from two studies: four human cell lines (U2OS, HEK293T, HCT116, RPE1) after blocking protein synthesis with cycloheximide, and HeLa cells by pulsed SILAC. Compare a protein across cell lines and methods, and click a row to see its curves with a plain-language reading. Looks like a clean scientific data browser. Also known as a protein turnover or degradation database viewer.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1a3b3108e4">
 </head>
 <body>
 
@@ -52,13 +52,13 @@
       <div class="field grow">
         <label for="goterm">Gene ontology term</label>
         <select id="goterm" disabled><option value="">Loading terms…</option></select>
-        <span class="hint">Filters the table and marks the ranked curve. Counts are proteins with a fitted half-life in either study.</span>
       </div>
       <label class="check"><input id="noiso" type="checkbox"> Hide isoform entries</label>
       <span class="spacer"></span>
       <button type="button" class="btn" id="copy">Copy table</button>
       <button type="button" class="btn" id="reset">Reset filters</button>
     </div>
+    <p class="hint">A gene ontology term filters the table and marks the ranked curve. Counts are proteins with a fitted half-life in either study.</p>
 
     <div class="legend" aria-label="Symbols used in the table">
       <span><i class="dot filled"></i>short-lived (Li 2021), half-life in hours</span>
@@ -229,6 +229,6 @@
 </main>
 <footer><div class="wrap">Datasets 1 and 2 of a planned unified protein half-life resource. Curated 28 December 2026.</div></footer>
 
-<script src="app.js"></script>
+<script src="app.js?v=1a3b3108e4"></script>
 </body>
 </html>

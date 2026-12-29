@@ -44,6 +44,10 @@ worked example.
 must rebuild identically; check with `git hash-object`. `data/fn/` is *not*: it comes from
 UniProt, which re-releases every eight weeks.
 
+**Run `python -I pipeline/stamp_version.py` before committing** any change to `app.js`, `style.css` or
+`data/`. It stamps `?v=` into `index.html`, which `app.js` passes on to every data file. Without it,
+returning visitors get new code with old cached data and the page breaks. `--check` verifies it.
+
 **All text from data reaches the DOM through `textContent`**, never `innerHTML`.
 
 **Colour means one thing each**: the five cell lines have fixed hues, red (`--hit`) marks
@@ -79,9 +83,8 @@ match the committed blob.
 python -m http.server 8731 --bind 127.0.0.1
 ```
 
-After a deploy, hard-reload. Every file is served with `max-age=600`, so for ten minutes
-a browser can mix newly fetched files with cached ones and the page breaks in confusing
-ways.
+Every file is served with `max-age=600`, so after a deploy a browser may show the previous release
+for up to ten minutes. The version stamp keeps it from mixing files of two releases.
 
 ## Rebuilding
 
@@ -92,6 +95,7 @@ python -I pipeline/load_zecha2018.py halflife.db supp_RA118.000583_134915_1_supp
 python -I pipeline/validate_li2021.py halflife.db
 python -I pipeline/validate_zecha2018.py halflife.db
 python -I pipeline/export_web.py halflife.db data
+python -I pipeline/stamp_version.py
 ```
 
 The validators must print `30/30` and `20/20 checks passed`. The Li loader deletes the database, so

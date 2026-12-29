@@ -146,10 +146,9 @@ claim on work of this kind before relying on the MIT grant.
 **The repository lives in OneDrive.** Sync and git do not always agree. Moving it to a
 plain local path is advisable.
 
-**Deploys can serve a mixed set for ten minutes.** Everything carries `max-age=600` with
-no cache-busting in asset URLs, so a visitor can get a new `index.html` with an old
-`app.js`. This has already caused one false bug report. Hashed filenames or a version
-query string would end it.
+**A deploy can take ten minutes to show.** Everything carries `max-age=600`. Files of two releases
+are no longer mixed: `pipeline/stamp_version.py` puts a version in every address. It must be run
+before committing a change to `app.js`, `style.css` or `data/`.
 
 **The hover readout is mouse-only.** Not reachable by keyboard or touch. The filtered
 table is the accessible route to the same numbers, but the chart itself is not.
@@ -198,7 +197,6 @@ Other candidates: the Ross/Schwanhäusser lineage for mRNA-and-protein turnover.
   protein in the query string so a link can open on a specific view. Offered twice during
   this session and never taken up; it is the cheapest remaining win.
 - **Publish the database** as a Release asset, and archive with Zenodo for a DOI.
-- **Cache-busting** on asset URLs, to close the ten-minute mixed-deploy window.
 - **A CSV download** of the current view.
 - **Split `go.json`** into an index plus per-term member lists.
 - **Look at the site on a phone** before assuming the breakpoints work.

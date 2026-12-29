@@ -5,6 +5,9 @@
    proteins are selected: data/tc/NN.json (Li time courses), data/tcz/NN.json (Zecha label curves)
    and data/fn/NN.json (protein descriptions). data/go.json holds the ontology. All text from data goes in through textContent. */
 (() => {
+  // '?v=…' from this script's own address, passed on to every data file so that code and data
+  // always come from the same release. pipeline/stamp_version.py sets it in index.html.
+  const VERSION = new URL(document.currentScript.src).search;
   // The first N_LI samples are Li 2021; the last is Zecha 2018. A row's `cells` follows this order.
   const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1', 'HeLa'];
   const N_LI = 4, HELA = 4;
@@ -73,7 +76,7 @@
     const have = shardState.get(key);
     if (have && have !== 'failed') return have === true ? Promise.resolve(true) : have;
     const name = String(n).padStart(2, '0');
-    const p = fetch(`data/${kind}/${name}.json`)
+    const p = fetch(`data/${kind}/${name}.json${VERSION}`)
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(d => {
         if (kind === 'tc') for (const rec of d) tc.set(rec[0], rec.slice(1));
@@ -98,7 +101,7 @@
     grid.append(msg);
     try {
       const texts = await Promise.all(['data/measurements.csv', 'data/zecha2018.csv'].map(async url => {
-        const res = await fetch(url);
+        const res = await fetch(url + VERSION);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.text();
       }));
@@ -110,7 +113,7 @@
       return;
     }
     init();
-    fetch('data/go.json').then(r => r.json()).then(d => {
+    fetch('data/go.json' + VERSION).then(r => r.json()).then(d => {
       // Members are stored as differences between successive indices; see build_go.py.
       for (const t of d.terms_delta) { let at = 0; t[3] = t[3].map(step => (at += step)); }
       goData = { accs: d.accs, terms: d.terms_delta };
