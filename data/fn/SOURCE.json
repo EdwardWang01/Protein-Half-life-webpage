@@ -1,0 +1,8 @@
+{
+  "database": "UniProtKB/Swiss-Prot",
+  "query": "(organism_id:9606) AND (reviewed:true)",
+  "fields": "accession, protein_name, cc_function",
+  "licence": "CC BY 4.0",
+  "note": "Evidence tags and citations stripped; blurbs trimmed to whole sentences.",
+  "shards": 32
+}

@@ -1,7 +1,10 @@
-"""Build data/function.json: a short protein name and function blurb per accession.
+"""Build data/fn/NN.json: a short protein name and function blurb per accession.
 
 Usage:
     python3 -I build_function.py data/measurements.csv human_reviewed.tsv OUT_DIR
+
+Split into shards by the same hash export_web.py uses for time courses, so selecting a
+protein costs two small fetches instead of 2.4 MB of descriptions the viewer will never read.
 
 The accession list comes from the exported measurements, so this runs after export_web.py.
 The UniProt TSV is fetched separately (see pipeline/source/SOURCE.md for the query and the
@@ -20,6 +23,16 @@ import sys
 
 BUDGET = 260          # characters of blurb, trimmed back to a sentence boundary
 HARD_CAP = 320        # never emit more than this, even without a sentence break
+SHARDS = 32           # must match export_web.py and app.js
+
+
+def shard_of(base):
+    """FNV-1a over the base accession; identical to export_web.py and app.js."""
+    h = 2166136261
+    for ch in base:
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return h % SHARDS
 
 # UniProt packs evidence into the text: {ECO:0000269|PubMed:9305847}, (PubMed:9305847),
 # (By similarity), (Probable). None of it belongs in a one-line blurb.
@@ -93,20 +106,30 @@ def main(meas_path, tsv_path, out_dir):
     with_blurb = sum(1 for v in entries.values() if v[1])
     print(f"{with_blurb} have a function description, {len(entries) - with_blurb} name only")
 
-    out = {
-        "source": {
+    buckets = [{} for _ in range(SHARDS)]
+    for acc, val in entries.items():
+        buckets[shard_of(acc)][acc] = val
+
+    fn_dir = os.path.join(out_dir, "fn")
+    os.makedirs(fn_dir, exist_ok=True)
+    for i, bucket in enumerate(buckets):
+        path = os.path.join(fn_dir, f"{i:02d}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(bucket, fh, ensure_ascii=False, separators=(",", ":"))
+
+    sizes = [os.path.getsize(os.path.join(fn_dir, f"{i:02d}.json")) for i in range(SHARDS)]
+    print(f"wrote fn/ {SHARDS} shards: {sum(sizes)/1048576:.2f} MB total, "
+          f"{min(sizes)/1024:.0f}-{max(sizes)/1024:.0f} KB each")
+    # Provenance travels with the data rather than in a header the shards would each repeat.
+    with open(os.path.join(fn_dir, "SOURCE.json"), "w", encoding="utf-8") as fh:
+        json.dump({
             "database": "UniProtKB/Swiss-Prot",
             "query": "(organism_id:9606) AND (reviewed:true)",
             "fields": "accession, protein_name, cc_function",
             "licence": "CC BY 4.0",
             "note": "Evidence tags and citations stripped; blurbs trimmed to whole sentences.",
-        },
-        "entries": entries,
-    }
-    path = os.path.join(out_dir, "function.json")
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))
-    print(f"wrote {path} ({os.path.getsize(path) / 1048576:.2f} MB)")
+            "shards": SHARDS,
+        }, fh, indent=2)
 
 
 if __name__ == "__main__":

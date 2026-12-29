@@ -1,6 +1,8 @@
 'use strict';
-/* Protein half-life explorer. Data: data/measurements.csv (one row per protein x cell line) and
-   data/timecourses.json (16 values per measurement). All text from data goes in through textContent. */
+/* Protein half-life explorer. Data: data/measurements.csv (one row per protein x cell line),
+   loaded up front; data/tc/NN.json (16 values per measurement) and data/fn/NN.json (protein
+   descriptions) fetched a shard at a time as proteins are selected; data/go.json for the
+   ontology. All text from data goes in through textContent. */
 (() => {
   const LINES = ['U2OS', 'HEK293T', 'HCT116', 'RPE1'];
   const TP = [0, 0, 0, 0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 8]; // hours for each of the 16 channels
@@ -37,7 +39,45 @@
   let selected = DEFAULT_SELECTION;
   let tokens = [];
 
-  let ROWS = [], byAcc = new Map(), byBase = new Map(), tc = null, fn = null;
+  let ROWS = [], byAcc = new Map(), byBase = new Map();
+
+  // The table needs every measurement, but the decay curves and the description only ever
+  // concern the one selected protein. Those two are split into SHARDS files by a hash of the
+  // base accession and fetched when a protein is selected; shards already seen are kept.
+  // The hash is duplicated in pipeline/export_web.py and pipeline/build_function.py.
+  const SHARDS = 32;
+  const tc = new Map();           // measurement id -> 16 values
+  const fn = new Map();           // base accession -> [name, blurb]
+  const shardState = new Map();   // "tc:7" / "fn:7" -> Promise, or true once merged
+
+  function shardOf(base) {
+    let h = 2166136261;
+    for (let i = 0; i < base.length; i++) {
+      h ^= base.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h % SHARDS;
+  }
+
+  function loadShard(kind, base) {
+    const n = shardOf(base), key = kind + ':' + n;
+    const have = shardState.get(key);
+    if (have) return have === true ? Promise.resolve(true) : have;
+    const name = String(n).padStart(2, '0');
+    const p = fetch(`data/${kind}/${name}.json`)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(d => {
+        if (kind === 'tc') for (const rec of d) tc.set(rec[0], rec.slice(1));
+        else for (const acc of Object.keys(d)) fn.set(acc, d[acc]);
+        shardState.set(key, true);
+        return true;
+      })
+      .catch(() => { shardState.set(key, 'failed'); return false; });
+    shardState.set(key, p);
+    return p;
+  }
+
+  const shardReady = (kind, base) => shardState.get(kind + ':' + shardOf(base)) === true;
   let view = [];
 
   // ---------- load ----------
@@ -55,15 +95,6 @@
       return;
     }
     init();
-    fetch('data/timecourses.json').then(r => r.json()).then(arr => {
-      tc = new Map();
-      for (const rec of arr) tc.set(rec[0], rec.slice(1));
-      renderDetail();
-    }).catch(() => { $('#curves').textContent = 'Decay curves could not be loaded.'; });
-    fetch('data/function.json').then(r => r.json()).then(d => {
-      fn = d.entries;
-      renderDetail();
-    }).catch(() => { fn = null; });
     fetch('data/go.json').then(r => r.json()).then(d => {
       goData = d;
       fillGoSelect();
@@ -657,27 +688,45 @@
     if (!tokens.length) renderLandscape(); // with no search, the curve marks the selected protein
     if (userAction && window.matchMedia('(max-width: 1080px)').matches) $('#detail').scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
+  // What the protein is, from UniProt. Isoform accessions carry no entry of their own, so the
+  // lookup is by base accession, which is also what the UniProt link points at.
+  function renderFunc(r) {
+    const box = $('#d-func');
+    box.replaceChildren();
+    if (!shardReady('fn', r.base)) {
+      box.hidden = false;
+      box.append(h('p', 'fn-wait', 'Looking up what this protein does…'));
+      return;
+    }
+    const ent = fn.get(r.base);
+    box.hidden = !ent;
+    if (!ent) return;
+    const [name, blurb] = ent;
+    if (name) box.append(h('div', 'fn-name', name));
+    if (blurb) box.append(h('p', '', blurb));
+    box.append(h('p', 'fn-src', 'Description from UniProt'));
+  }
+
+  let detailToken = 0;
   function renderDetail() {
     const r = byAcc.get(selected);
     if (!r) return;
+    // Pull in this protein's shards, then redraw only the parts that were waiting on them.
+    // The token drops a late arrival whose protein is no longer the selected one.
+    const token = ++detailToken;
+    if (!shardReady('tc', r.base)) {
+      loadShard('tc', r.base).then(() => { if (token === detailToken) renderCurves(); });
+    }
+    if (!shardReady('fn', r.base)) {
+      loadShard('fn', r.base).then(() => { if (token === detailToken) renderFunc(r); });
+    }
     $('#d-gene').replaceChildren(document.createTextNode(r.gene || 'Unnamed protein'));
     if (r.iso) { const t = h('span', 'iso', 'isoform ' + r.acc.split('-')[1]); $('#d-gene').append(t); }
     const sub = $('#d-sub'); sub.replaceChildren();
     const a = h('a', 'mono', r.acc); a.href = 'https://www.uniprot.org/uniprotkb/' + r.base + '/entry';
     const nDet = r.cells.filter(Boolean).length;
     sub.append(document.createTextNode('UniProt '), a, document.createTextNode(` · detected in ${nDet} of 4 cell lines`));
-    // What the protein is, from UniProt. Isoform accessions carry no entry of their own,
-    // so they fall back to the canonical one, which is what the UniProt link points at too.
-    const fnBox = $('#d-func'); fnBox.replaceChildren();
-    const ent = fn && (fn[r.acc] || fn[r.base]);
-    fnBox.hidden = !ent;
-    if (ent) {
-      const [name, blurb] = ent;
-      if (name) fnBox.append(h('div', 'fn-name', name));
-      if (blurb) fnBox.append(h('p', '', blurb));
-      const src = h('p', 'fn-src', 'Description from UniProt');
-      fnBox.append(src);
-    }
+    renderFunc(r);
 
     const sib = $('#d-sib'); sib.replaceChildren();
     const others = (byBase.get(r.base) || []).filter(x => x !== r.acc);
@@ -706,7 +755,13 @@
     const box = $('#curves');
     box.replaceChildren();
     const r = byAcc.get(selected);
-    if (!tc) { box.textContent = 'Loading curves…'; return; }
+    const state = shardState.get('tc:' + shardOf(r.base));
+    if (state !== true) {
+      box.append(h('p', 'muted', state === 'failed'
+        ? 'The decay curves could not be loaded. Reload the page to try again.'
+        : 'Loading decay curves…'));
+      return;
+    }
     const series = [];
     LINES.forEach((n, i) => {
       const m = r.cells[i], v = m && tc.get(m.id);
@@ -834,8 +889,10 @@
     new ResizeObserver(debounce(() => {
       const cw = $('#curves').clientWidth, lw = $('#landscape').clientWidth;
       if (lw !== lastLsW) { lastLsW = lw; renderLandscape(); }
-      if (tc && cw && !$('#curves svg')) renderCurves();
-      else if (tc && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
+      const sel = byAcc.get(selected);
+      const ready = sel && shardReady('tc', sel.base);
+      if (ready && cw && !$('#curves svg')) renderCurves();
+      else if (ready && $('#curves svg') && Math.abs($('#curves svg').getAttribute('width') - cw) > 2) renderCurves();
     }, 120)).observe(document.body);
   }
 

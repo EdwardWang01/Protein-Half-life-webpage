@@ -132,16 +132,16 @@ style.css
 app.js                  filtering, sorting, ranked curve, decay curves
 data/
   measurements.csv      36,021 rows, one per protein × cell line
-  timecourses.json      16 time-course values per measurement, lazily loaded
   go.json               1,491 gene ontology terms and their members, lazily loaded
-  function.json         protein names and function blurbs from UniProt, lazily loaded
+  tc/00..31.json        16 time-course values per measurement, one shard per request
+  fn/00..31.json        protein names and function blurbs from UniProt, likewise
 pipeline/
   schema.sql            SQLite schema
   load_li2021.py        supplementary tables  ->  SQLite
   validate_li2021.py    30 checks against values stated in the paper
-  export_web.py         SQLite  ->  measurements.csv and timecourses.json
+  export_web.py         SQLite  ->  measurements.csv and tc/ shards
   build_go.py           SQLite + GO files  ->  go.json
-  build_function.py     measurements.csv + UniProt export  ->  function.json
+  build_function.py     measurements.csv + UniProt export  ->  fn/ shards
   source/
     NIHMS1747401-supplement-Table_S1.xlsx
     NIHMS1747401-supplement-Table_S2.xlsx
@@ -150,6 +150,22 @@ pipeline/
 
 The website is static — no backend, no build step. Everything happens in the
 visitor's browser.
+
+### Why the data is split
+
+The table needs every measurement, so `measurements.csv` loads up front. The
+decay curves and the descriptions only ever concern the one selected protein,
+so shipping all of them cost 5.5 MB to draw four curves. Both are split into 32
+shards by an FNV-1a hash of the protein's base accession, and the page fetches a
+shard when a protein is selected, keeping the ones it has seen. Isoforms hash
+with their canonical accession, so one protein never needs two shards.
+
+That hash is written out three times — `export_web.py`, `build_function.py` and
+`app.js`. Change one and you must change all three, or the page will ask for the
+wrong file. Each copy says so.
+
+Opening the page now costs 2.4 MB rather than 7.7 MB, and selecting a protein
+costs about 175 KB once per shard.
 
 `halflife.db` is **not** tracked. It is derived, 31 MB, and rebuilt in full on
 every run, which would bloat the repository's history for no gain.
@@ -178,7 +194,7 @@ python pipeline/export_web.py halflife.db data
 Each command is a single line, so it works in bash and PowerShell alike.
 
 Step 1 prints row counts, step 2 prints `30/30 checks passed`, and step 3
-reproduces `data/measurements.csv` and `data/timecourses.json` byte for byte.
+reproduces `data/measurements.csv` and the `data/tc/` shards byte for byte.
 
 Rebuilding the gene ontology data is a separate, optional step, because it needs
 two large files that are not committed. Download them first (URLs, versions and
@@ -199,7 +215,7 @@ Note this one reads `data/measurements.csv` rather than the database, so it runs
 after step 3. It covers 95.7% of accessions; the rest are unreviewed TrEMBL
 entries with no curated description, and the page simply shows no blurb for
 them. Because UniProt re-releases every eight weeks, rebuilding will not
-reproduce the committed `function.json` byte for byte — unlike steps 1–3.
+reproduce the committed `data/fn/` shards byte for byte — unlike steps 1–3.
 
 On Windows, git may then report `data/measurements.csv` as modified. That is
 `core.autocrlf` rewriting line endings in the working copy, not a change in
@@ -280,7 +296,7 @@ the licence file says; that label applies to the code only.
 UniProt-GOA, both released under CC BY 4.0 and cited in
 `pipeline/source/SOURCE.md`.
 
-**The protein descriptions in `data/function.json`** are abridged from
+**The protein descriptions in `data/fn/`** are abridged from
 UniProtKB/Swiss-Prot, also CC BY 4.0, and cited there too.
 
 ### Reuse of the source tables

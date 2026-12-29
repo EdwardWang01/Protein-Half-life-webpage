@@ -57,7 +57,7 @@ the supplementary tables above they carry an explicit reuse licence. Cite:
 
 ## Protein names and function descriptions
 
-`data/function.json` is built by `pipeline/build_function.py` from a UniProtKB
+The `data/fn/` shards are built by `pipeline/build_function.py` from a UniProtKB
 export that is **not** committed here: it is 14 MB, of which we keep about a
 fifth, and UniProt re-releases it every eight weeks.
 

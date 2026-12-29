@@ -5,7 +5,13 @@ Usage:  python3 -I export_web.py halflife.db OUT_DIR
 
 Writes
     OUT_DIR/measurements.csv   one row per protein x cell line (36,021 rows)
-    OUT_DIR/timecourses.json   one JSON array, one record per line: [id, v1..v16]
+    OUT_DIR/tc/NN.json         time courses, split into SHARDS files: [[id, v1..v16], ...]
+
+The page needs every measurement to draw the table, but only one protein's time courses at a
+time, so shipping all 36,021 of them up front cost 3 MB for the four curves actually on screen.
+They are split by a hash of the protein's base accession; the page fetches one shard when a
+protein is selected. Isoforms hash with their canonical accession, so they land in the same
+shard and a protein never needs two.
 
 Only the columns the page uses are written. Time-course values are
   * 'norm_rel_abundance' (Table S2, as published) for proteins that have a half-life, and
@@ -16,8 +22,23 @@ long-lived-protein normalisation, so the two sources are close but not identical
 import csv
 import json
 import os
+import re
 import sqlite3
 import sys
+
+SHARDS = 32
+ISOFORM = re.compile(r"-\d+$")
+
+
+def shard_of(base):
+    """FNV-1a over the base accession. app.js implements the identical function; if you
+    change this, change it there too or the page will fetch the wrong file."""
+    h = 2166136261
+    for ch in base:
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return h % SHARDS
+
 
 db_path, out_dir = sys.argv[1], sys.argv[2]
 os.makedirs(out_dir, exist_ok=True)
@@ -63,19 +84,28 @@ for mid, gene, acc, line, hl, r2, model, sl, npep, status in meas:
         MODEL[model], sl, "" if npep is None else npep,
         "" if rem8 is None else f"{rem8:.3f}",
     ])
-    records.append([mid] + [None if v is None else round(v, 2) for v in vals])
+    records.append((acc, [mid] + [None if v is None else round(v, 2) for v in vals]))
 
 with open(os.path.join(out_dir, "measurements.csv"), "w", newline="", encoding="utf-8") as f:
     w = csv.writer(f, lineterminator="\n")
     w.writerow(["id", "gene", "acc", "line", "hl", "r2", "model", "sl", "npep", "rem8"])
     w.writerows(rows)
 
-with open(os.path.join(out_dir, "timecourses.json"), "w", encoding="utf-8") as f:
-    f.write("[\n")
-    f.write(",\n".join(json.dumps(r, separators=(",", ":")) for r in records))
-    f.write("\n]\n")
+buckets = [[] for _ in range(SHARDS)]
+for acc, rec in records:
+    buckets[shard_of(ISOFORM.sub("", acc))].append(rec)
 
-for name in ("measurements.csv", "timecourses.json"):
-    p = os.path.join(out_dir, name)
-    print(f"{name:20s} {os.path.getsize(p)/1e6:6.2f} MB")
+tc_dir = os.path.join(out_dir, "tc")
+os.makedirs(tc_dir, exist_ok=True)
+for i, recs in enumerate(buckets):
+    with open(os.path.join(tc_dir, f"{i:02d}.json"), "w", encoding="utf-8") as f:
+        f.write("[\n")
+        f.write(",\n".join(json.dumps(r, separators=(",", ":")) for r in recs))
+        f.write("\n]\n")
+
+sizes = [os.path.getsize(os.path.join(tc_dir, f"{i:02d}.json")) for i in range(SHARDS)]
+csv_size = os.path.getsize(os.path.join(out_dir, "measurements.csv"))
+print(f"measurements.csv     {csv_size/1e6:6.2f} MB")
+print(f"tc/ {SHARDS} shards      {sum(sizes)/1e6:6.2f} MB total, "
+      f"{min(sizes)/1024:.0f}-{max(sizes)/1024:.0f} KB each")
 print(len(rows), "measurements;", len(records), "time-course records")
