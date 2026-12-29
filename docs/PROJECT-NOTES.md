@@ -88,6 +88,10 @@ study's values, so the panel does not grow as studies are added. The choice carr
 proteins, and clicking a point on a study's ranked curve opens that study. Studies are listed in
 `STUDIES` in `app.js`; only the one on screen has its curves fetched.
 
+**The table has no summary columns.** "Shortest" and "Short-lived" were removed: they repeated the
+row, covered Li only, and took space later studies need. The table still opens sorted by shortest Li
+half-life, named in a line above it, and "Copy table" keeps the short-lived count.
+
 **The ranked curve shows one study at a time.** Its linear axis stops at the 99th percentile for
 Zecha, because a few half-lives run to thousands of hours.
 

@@ -186,7 +186,9 @@
     if (tokens.length && !tokens.some(t => matches(r, t))) return false;
     return true;
   }
-  function minHl(r) {   // within Li 2021 only: a minimum across studies would compare two methods
+  // The order the table opens in. No column shows it, so renderSortNote names it above the table.
+  // Within Li 2021 only: a minimum across studies would compare two methods.
+  function minHl(r) {
     let best = null;
     for (let i = 0; i < N_LI; i++) {
       const m = r.cells[i];
@@ -200,7 +202,6 @@
         case 'gene': return item.gene ? item.gene.toLowerCase() : null;
         case 'acc': return item.acc;
         case 'minhl': return minHl(item);
-        case 'nsl': return hasLi(item) ? item.nsl : null;
         default: { const m = item.cells[+key]; return m ? m.hl : null; }
       }
     }
@@ -268,8 +269,6 @@
     if (f.mode === 'wide') {
       const cols = [{ key: 'gene', label: 'Gene' }, { key: 'acc', label: 'UniProt' }];
       LI_LINES.forEach((n, i) => { if (f.lines[i]) cols.push({ key: String(i), label: n, line: i, num: true }); });
-      cols.push({ key: 'minhl', label: 'Shortest', num: true });
-      cols.push({ key: 'nsl', label: 'Short-lived', num: true });
       cols.push({ key: String(HELA), label: LINES[HELA], line: HELA, num: true, first: true });
       return cols;
     }
@@ -287,10 +286,16 @@
     if (base !== item.acc) { const t = h('span', 'iso', 'isoform ' + item.acc.split('-')[1]); t.title = 'Reported as a specific isoform'; td.append(t); }
     return td;
   }
+  function renderSortNote(cols) {
+    const c = cols.find(c => c.key === sort.key);
+    $('#sortnote').textContent = !c ? 'Sorted by shortest Li 2021 half-life'
+      : 'Sorted by ' + (f.mode === 'wide' && c.line !== undefined ? c.label + ' half-life' : c.label);
+  }
   function renderGrid() {
     const grid = $('#grid');
     grid.replaceChildren();
     const cols = columns();
+    renderSortNote(cols);
     const thead = h('thead'), trh = h('tr');
     if (f.mode === 'wide') {
       // Which study a number comes from, and by what method, sits on the table itself.
@@ -343,9 +348,6 @@
           const td = h('td', 'num' + (m && !passesMeas(m) ? ' dim' : ''));
           td.append(hlNode(m)); tr.append(td);
         }
-        const mh = minHl(item);
-        tr.append(h('td', 'num', mh === null ? '' : fmtHl(mh)));
-        tr.append(h('td', 'num', hasLi(item) ? item.nsl + ' of 4' : ''));
         const tz = h('td', 'num first'); tz.append(hlNode(item.cells[HELA])); tr.append(tz);
       } else {
         tr.append(h('td', 'muted', studyOf(item.line)));

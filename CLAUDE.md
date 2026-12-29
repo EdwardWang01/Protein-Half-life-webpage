@@ -27,7 +27,7 @@ no way to share it between Python and JavaScript on a static site.
 
 **Never average across studies, methods or cell lines.** Every value stays tied to its
 study and sample. This is the point of the schema, not a detail. On the page that means the
-"Shortest" column, the combined curve, ranks and gene ontology medians stay within one study.
+table's opening order (shortest Li half-life), the combined curve, ranks and gene ontology medians stay within one study.
 
 **"Short-lived" is Li 2021's category.** Zecha defines none, so `is_short_lived` is NULL there.
 Do not apply the 8 h cutoff to it.
